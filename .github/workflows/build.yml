@@ -1,0 +1,101 @@
+
+name: Build Labo Photo
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: labo-photo-linux-x86_64
+          - os: windows-latest
+            artifact: labo-photo-windows-x86_64
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Installer Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Installer les dépendances Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config \
+            libasound2-dev \
+            libudev-dev \
+            libx11-dev \
+            libxcursor-dev \
+            libxi-dev \
+            libxrandr-dev \
+            libwayland-dev \
+            libxkbcommon-dev
+
+      - name: Compiler
+        run: cargo build --locked --release -p labo-app
+
+      - name: Préparer l'archive Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir -p dist/labo-photo/cartons
+          cp target/release/labo-app dist/labo-photo/
+          cp "Images Libres/"* dist/labo-photo/
+          cp -a cartons/. dist/labo-photo/cartons/
+          cp LICENSE dist/labo-photo/
+          tar -czf "${{ matrix.artifact }}.tar.gz" -C dist labo-photo
+
+      - name: Préparer l'archive Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/labo-photo/cartons
+          Copy-Item target/release/labo-app.exe dist/labo-photo/
+          Copy-Item "Images Libres/*" dist/labo-photo/
+          Copy-Item "cartons/*" dist/labo-photo/cartons/
+          Copy-Item LICENSE dist/labo-photo/
+          Compress-Archive -Path dist/labo-photo -DestinationPath "${{ matrix.artifact }}.zip"
+
+      - name: Publier l'archive comme artefact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: labo-photo-${{ runner.os == 'Windows' && 'windows' || 'linux' }}-x86_64.${{ runner.os == 'Windows' && 'zip' || 'tar.gz' }}
+          if-no-files-found: error
+
+  release:
+    name: Publier la version
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Récupérer les archives
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+
+      - name: Publier sur GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/labo-photo-linux-x86_64/labo-photo-linux-x86_64.tar.gz
+            dist/labo-photo-windows-x86_64/labo-photo-windows-x86_64.zip
+          generate_release_notes: true
