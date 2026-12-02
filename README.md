@@ -70,3 +70,4 @@ cargo run -p labo-render --example calibrate_color
 ## Licence
 
 [MIT](LICENSE)
+# labo-photo
