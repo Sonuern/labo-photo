@@ -1,3 +1,4 @@
+
 # Compilation
 /target
 
@@ -7,8 +8,7 @@
 epreuve_*.png
 planche*.png
 
-# Contenu personnel : le menu lit les images du dossier courant et celles de cartons/
-/cartons/
+# Images personnelles à la racine
 /*.jpg
 /*.jpeg
 /*.png
@@ -16,7 +16,14 @@ planche*.png
 /*.JPEG
 /*.PNG
 
+# Ressources libres destinées à la distribution
+!/cartons/
+!/cartons/**
+!/Images Libres/
+!/Images Libres/**
+
 # Éditeurs
 .idea/
 .vscode/
 *.swp
+
