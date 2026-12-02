@@ -1,0 +1,10 @@
+[workspace]
+resolver = "2"
+members = ["crates/labo-core", "crates/labo-render", "crates/labo-app"]
+
+# Compilation de Bevy plus rapide à l'exécution en mode debug
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3

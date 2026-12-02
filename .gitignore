@@ -1,0 +1,22 @@
+# Compilation
+/target
+
+# Fichiers produits par le programme
+/labo_projet/
+/labo_projet.bak/
+epreuve_*.png
+planche*.png
+
+# Contenu personnel : le menu lit les images du dossier courant et celles de cartons/
+/cartons/
+/*.jpg
+/*.jpeg
+/*.png
+/*.JPG
+/*.JPEG
+/*.PNG
+
+# Éditeurs
+.idea/
+.vscode/
+*.swp
