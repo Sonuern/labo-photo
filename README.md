@@ -67,6 +67,14 @@ cargo run -p labo-render --example calibrate_color
 | `labo-render` | modèle physique : exposition, courbe de développement, couleur (CPU, sans dépendance) |
 | `labo-app` | application Bevy : scène, interactions, persistance, police bitmap, textures procédurales, mode d'emploi |
 
+## Remerciements
+
+Labo Photo a été conçu et développé par Sonuern avec l'assistance de **ChatGPT (GPT-6), l'intelligence artificielle d'OpenAI**.
+
+Cette collaboration a notamment porté sur la conception du logiciel, l'architecture du projet, l'écriture et l'amélioration du code, la résolution des problèmes techniques, les tests et la préparation de sa distribution sous Linux et Windows.
+
+Ce projet illustre les possibilités d'une collaboration entre un développeur humain et une intelligence artificielle.
+
 ## Licence
 
 [MIT](LICENSE)
