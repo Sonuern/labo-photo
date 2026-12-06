@@ -22,6 +22,7 @@ mod font;
 mod help;
 mod look;
 mod persist;
+mod preferences;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::input::mouse::AccumulatedMouseScroll;
@@ -151,23 +152,50 @@ struct NegInfo {
 const T_NOMINAL: f32 = 0.0447; // négatif normal : gris moyen (18 %)
 
 impl NegInfo {
-    fn density_name(&self) -> &'static str {
+    fn density_name(&self, language: preferences::Language) -> &'static str {
         let r = self.t_geo / T_NOMINAL;
-        if r < 0.55 {
-            "DENSE"
-        } else if r > 1.8 {
-            "MINCE"
-        } else {
-            "NORMAL"
+        match language {
+            preferences::Language::French => {
+                if r < 0.55 {
+                    "DENSE"
+                } else if r > 1.8 {
+                    "MINCE"
+                } else {
+                    "NORMAL"
+                }
+            }
+            preferences::Language::English => {
+                if r < 0.55 {
+                    "DENSE"
+                } else if r > 1.8 {
+                    "THIN"
+                } else {
+                    "NORMAL"
+                }
+            }
         }
     }
-    fn contrast_name(&self) -> &'static str {
-        if self.range_log < 0.8 {
-            "FAIBLE"
-        } else if self.range_log > 1.3 {
-            "FORT"
-        } else {
-            "NORMAL"
+
+    fn contrast_name(&self, language: preferences::Language) -> &'static str {
+        match language {
+            preferences::Language::French => {
+                if self.range_log < 0.8 {
+                    "FAIBLE"
+                } else if self.range_log > 1.3 {
+                    "FORT"
+                } else {
+                    "NORMAL"
+                }
+            }
+            preferences::Language::English => {
+                if self.range_log < 0.8 {
+                    "LOW"
+                } else if self.range_log > 1.3 {
+                    "HIGH"
+                } else {
+                    "NORMAL"
+                }
+            }
         }
     }
 }
@@ -362,14 +390,17 @@ impl CartonTexture {
             CartonTexture::Grid => CartonTexture::Plain,
         }
     }
-    fn name(self) -> &'static str {
-        match self {
-            CartonTexture::Plain => "UNI  ",
-            CartonTexture::Grain => "GRAIN",
-            CartonTexture::Grid => "TRAME",
+    fn name(self, language: preferences::Language) -> &'static str {
+        match (self, language) {
+            (CartonTexture::Plain, preferences::Language::French) => "UNI  ",
+            (CartonTexture::Grain, preferences::Language::French) => "GRAIN",
+            (CartonTexture::Grid, preferences::Language::French) => "TRAME",
+            (CartonTexture::Plain, preferences::Language::English) => "PLAIN",
+            (CartonTexture::Grain, preferences::Language::English) => "GRAIN",
+            (CartonTexture::Grid, preferences::Language::English) => "GRID ",
         }
-    }
-    fn id(self) -> u8 {
+    }    
+fn id(self) -> u8 {
         match self {
             CartonTexture::Plain => 0,
             CartonTexture::Grain => 1,
@@ -401,11 +432,14 @@ impl MotionKind {
             MotionKind::Orbit => MotionKind::Fixed,
         }
     }
-    fn name(self) -> &'static str {
-        match self {
-            MotionKind::Fixed => "FIXE ",
-            MotionKind::Wiggle => "VAGUE",
-            MotionKind::Orbit => "ORBIT",
+    fn name(self, language: preferences::Language) -> &'static str {
+        match (self, language) {
+            (MotionKind::Fixed, preferences::Language::French) => "FIXE ",
+            (MotionKind::Wiggle, preferences::Language::French) => "VAGUE",
+            (MotionKind::Orbit, preferences::Language::French) => "ORBIT",
+            (MotionKind::Fixed, preferences::Language::English) => "FIXED",
+            (MotionKind::Wiggle, preferences::Language::English) => "WAVE ",
+            (MotionKind::Orbit, preferences::Language::English) => "ORBIT",
         }
     }
     fn id(self) -> u8 {
@@ -548,11 +582,28 @@ enum MenuBtn {
     Image(usize),
     Start,
     Resume,
+    Language(preferences::Language),
     Help,
 }
 
 #[derive(Component)]
 struct MenuBg(MenuBtn);
+#[derive(Component)]
+struct MenuElement;
+
+/// Étiquette dont le texte peut changer avec la langue.
+#[derive(Component)]
+struct LocalizedLabel {
+    french: &'static str,
+    english: &'static str,
+    image: Handle<Image>,
+    scale: u32,
+    color: [u8; 4],
+}
+
+/// Fond sombre associé à une étiquette bilingue.
+#[derive(Component)]
+struct LocalizedPlate(Entity);
 
 #[derive(Resource)]
 struct MenuState {
@@ -634,6 +685,7 @@ fn main() {
         .insert_resource(Lab(Project::new("Nouveau projet", Mode::BlackAndWhite)))
         .insert_resource(Enlarger { scale: 1.0, secs: 20.0, filt: Filtration { c: 0.0, m: 40.0, y: 54.0 }, running: None })
         .insert_resource(Cfg(Settings::default()))
+        .insert_resource(preferences::load())
         .init_resource::<StartRequest>()
         .insert_resource(PendingSave(loaded))
         .insert_resource(Persist { dir })
@@ -656,7 +708,7 @@ fn main() {
                 choose_zone,
                 cycle_light_key,
                 (handle_click, gallery_system, import_system, help_system, drag_paper, archive_system).chain(),
-                (menu_actions, begin_project).chain(),
+                (menu_actions, menu_rebuild, begin_project).chain(),
                 unhang_or_reexport,
                 agitate_trays,
                 wobble_sheets,
@@ -692,7 +744,14 @@ fn main() {
             ),
         )
         .add_systems(Update, (enlarger_visual, knob_value_labels, toast_label, peg_visual, vignette_visual))
-        .add_systems(Update, (go_home, spawn_pending_customs, paper_labels_system, menu_resume_refresh, light_knob_visual))
+        .add_systems(Update, (
+            go_home,
+            spawn_pending_customs,
+            paper_labels_system,
+            menu_resume_refresh,
+            light_knob_visual,
+            refresh_localized_labels,
+        ))
         .run();
 }
 
@@ -765,7 +824,12 @@ fn fit(w: u32, h: u32, max: Vec2) -> Vec2 {
 
 // ---------- Mise en place de la scène ----------
 
-fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, pending: Res<PendingSave>) {
+    fn setup(
+        mut commands: Commands,
+        mut images: ResMut<Assets<Image>>,
+        pending: Res<PendingSave>,
+        language: Res<preferences::Language>,
+    ) {
     commands.spawn((Camera2d, Transform::from_xyz(MENU_X, 0.0, 0.0)));
 
     // Négatifs : arguments de la ligne de commande, sinon Chat.jpg
@@ -793,7 +857,7 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, pending: Res
             .as_ref()
             .map(|(sf, _)| (sf.project.prints.len(), sf.saved_at.secs_until(UnixMillis::now()))),
     };
-    let (resume_h, when_h) = spawn_menu(&mut commands, &mut images, &menu);
+    let (resume_h, when_h) = spawn_menu(&mut commands, &mut images, &menu, *language);
     commands.insert_resource(MenuDyn { resume: resume_h, when: when_h });
     commands.insert_resource(menu);
 
@@ -804,7 +868,7 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, pending: Res
         Color::srgb(0.22, 0.40, 0.40),
         Color::srgb(0.70, 0.64, 0.50),
     ];
-    for (i, color) in zones.iter().enumerate() {
+    for i in 0..zones.len() {
         if i >= 2 {
             // Paillasse et fil à linge : mur en plâtre peint
             let base = if i == 2 { [0.46, 0.44, 0.41] } else { [0.52, 0.48, 0.43] };
@@ -815,16 +879,22 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, pending: Res
             ));
         } else {
             commands.spawn((
-                Sprite::from_color(*color, ZONE_SIZE),
-                Transform::from_xyz(i as f32 * ZONE_SPACING, 0.0, 0.0),
+                Sprite::from_color(Color::srgb(0.08, 0.08, 0.10), ZONE_SIZE),
+                Transform::from_xyz(MENU_X, 0.0, 12.0),
+                MenuElement,
             ));
         }
     }
     // Vignettage de chaque zone (sous le voile de lumière)
     let vig = images.add(rgba_image(320, 180, look::vignette(320, 180)));
+
     for i in 0..4usize {
         commands.spawn((
-            Sprite { image: vig.clone(), custom_size: Some(ZONE_SIZE), color: Color::srgba(1.0, 1.0, 1.0, 0.45), ..default() },
+            Sprite {
+                image: vig.clone(),
+                custom_size: Some(ZONE_SIZE),
+                ..default()
+            },
             Transform::from_xyz(i as f32 * ZONE_SPACING, 0.0, 9.0),
             Vignette,
         ));
@@ -839,6 +909,7 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, pending: Res
 
     // --- Zone 1 : table de travail ---
     let box_size = Vec2::new(240.0, 170.0);
+    let en = *language == preferences::Language::English;
     commands.spawn((
         Sprite::from_color(Color::srgb(0.12, 0.12, 0.14), box_size),
         Transform::from_xyz(-400.0, -190.0, 1.0),
@@ -861,7 +932,16 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, pending: Res
         paper_label_handles.push(spawn_dyn_label(&mut commands, &mut images, Vec3::new(-400.0, y, 1.1), 22));
     }
     commands.insert_resource(PaperLabels(paper_label_handles));
-    spawn_label(&mut commands, &mut images, "PROCHAIN PAPIER (CLIC POUR CHANGER)", Vec3::new(-400.0, 48.0, 1.1), 2, [235, 225, 200, 255]);
+    spawn_localized_label(
+        &mut commands,
+        &mut images,
+        *language,
+        "PROCHAIN PAPIER (CLIC POUR CHANGER)",
+        "NEXT PAPER (CLICK TO CHANGE)",
+        Vec3::new(-400.0, 48.0, 1.1),
+        2,
+        [235, 225, 200, 255],
+    );
 
     // Bouton « MENU » (retour à l'accueil) dans le coin de chaque zone
     for i in 0..4usize {
@@ -871,7 +951,16 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, pending: Res
             Transform::from_xyz(x, 338.0, 12.0),
             Hotspot { kind: HotspotKind::HomeButton, half: Vec2::new(28.0, 13.0) },
         ));
-        spawn_label(&mut commands, &mut images, "MENU", Vec3::new(x, 338.0, 12.1), 2, [235, 235, 235, 255]);
+        spawn_localized_label(
+            &mut commands,
+            &mut images,
+            *language,
+            "MENU",
+            "HOME",
+            Vec3::new(x, 338.0, 12.1),
+            2,
+            [235, 235, 235, 255],
+        );
     }
 
     // Import de cartons personnalisés (zone de l'agrandisseur)
@@ -880,7 +969,16 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, pending: Res
         Transform::from_xyz(ZONE_SPACING - 470.0, -165.0, 1.0),
         Hotspot { kind: HotspotKind::ImportButton, half: Vec2::new(100.0, 17.0) },
     ));
-    spawn_label(&mut commands, &mut images, "+ CARTON PERSO", Vec3::new(ZONE_SPACING - 470.0, -165.0, 1.1), 2, [235, 235, 235, 255]);
+    spawn_localized_label(
+        &mut commands,
+        &mut images,
+        *language,
+        "+ CARTON PERSO",
+        "+ CUSTOM MASK",
+        Vec3::new(ZONE_SPACING - 470.0, -165.0, 1.1),
+        2,
+        [235, 235, 235, 255],
+    );
 
     // Corbeille (épreuves ratées : suppression définitive)
     commands.spawn((
@@ -898,7 +996,16 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, pending: Res
             Transform::from_xyz(TRASH_CENTER.x - 42.0 + k as f32 * 28.0, TRASH_CENTER.y - 8.0, 1.1),
         ));
     }
-    spawn_label(&mut commands, &mut images, "CORBEILLE", Vec3::new(TRASH_CENTER.x, TRASH_CENTER.y - TRASH_HALF.y - 18.0, 1.2), 2, [235, 225, 200, 255]);
+    spawn_localized_label(
+        &mut commands,
+        &mut images,
+        *language,
+        "CORBEILLE",
+        "TRASH",
+        Vec3::new(TRASH_CENTER.x, TRASH_CENTER.y - TRASH_HALF.y - 18.0, 1.2),
+        2,
+        [235, 225, 200, 255],
+    );
 
     // Boîte de rangement (clic pour l'ouvrir, dépôt d'une épreuve sèche pour la ranger)
     commands.spawn((
@@ -914,7 +1021,16 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, pending: Res
         Sprite::from_color(Color::srgb(0.20, 0.14, 0.08), Vec2::new(BOX_HALF.x * 1.5, 8.0)),
         Transform::from_xyz(BOX_CENTER.x, BOX_CENTER.y + BOX_HALF.y - 6.0, 1.2),
     ));
-    spawn_label(&mut commands, &mut images, "BOITE DE RANGEMENT", Vec3::new(BOX_CENTER.x, BOX_CENTER.y - BOX_HALF.y - 18.0, 1.2), 2, [235, 225, 200, 255]);
+        spawn_localized_label(
+        &mut commands,
+        &mut images,
+        *language,
+        "BOITE DE RANGEMENT",
+        "STORAGE BOX",
+        Vec3::new(BOX_CENTER.x, BOX_CENTER.y - BOX_HALF.y - 18.0, 1.2),
+        2,
+        [235, 225, 200, 255],
+    );
 
     commands.spawn((
         Sprite::from_color(Color::srgb(0.08, 0.08, 0.08), Vec2::new(900.0, 130.0)),
@@ -968,7 +1084,16 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, pending: Res
         Transform::from_xyz(cx, cy + 75.0, 11.2),
         SwitchLamp,
     ));
-    spawn_label(&mut commands, &mut images, "LUMIERE", Vec3::new(cx, cy + 48.0, 11.2), 2, [45, 40, 32, 255]);
+        spawn_localized_label(
+        &mut commands,
+        &mut images,
+        *language,
+        "LUMIERE",
+        "LIGHT",
+        Vec3::new(cx, cy + 48.0, 11.2),
+        2,
+        [45, 40, 32, 255],
+    );
     // glissière et positions
     commands.spawn((
         Sprite::from_color(Color::srgb(0.12, 0.12, 0.13), Vec2::new(18.0, 122.0)),
@@ -978,12 +1103,30 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, pending: Res
         Sprite::from_color(Color::srgb(0.03, 0.03, 0.04), Vec2::new(10.0, 114.0)),
         Transform::from_xyz(cx - 32.0, cy - 20.0, 11.15),
     ));
-    let slots = [(Light::White, "BLANC", cy + 20.0, [45, 40, 32, 255]), (Light::Red, "ROUGE", cy - 20.0, [150, 30, 30, 255]), (Light::Off, "ETEINT", cy - 60.0, [45, 40, 32, 255])];
-    for (l, text, y, col) in slots {
-        spawn_label(&mut commands, &mut images, text, Vec3::new(cx + 24.0, y, 11.2), 2, col);
+    let slots = [
+        (Light::White, "BLANC", "WHITE", cy + 20.0, [45, 40, 32, 255]),
+        (Light::Red, "ROUGE", "RED", cy - 20.0, [150, 30, 30, 255]),
+        (Light::Off, "ETEINT", "OFF", cy - 60.0, [45, 40, 32, 255]),
+    ];
+
+    for (l, french, english, y, col) in slots {
+        spawn_localized_label(
+            &mut commands,
+            &mut images,
+            *language,
+            french,
+            english,
+            Vec3::new(cx + 24.0, y, 11.2),
+            2,
+            col,
+        );
+
         commands.spawn((
             Transform::from_xyz(cx, y, 11.0),
-            Hotspot { kind: HotspotKind::LightSet(l), half: Vec2::new(62.0, 19.0) },
+            Hotspot {
+                kind: HotspotKind::LightSet(l),
+                half: Vec2::new(62.0, 19.0),
+            },
         ));
     }
     let knob_tex = images.add(rgba_image(64, 64, look::dome(64)));
@@ -1319,7 +1462,11 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, pending: Res
     for (x, name) in [(zx - 400.0, "CARTON"), (zx + 400.0, "ROND  ")] {
         let st0 = CartonStyle { transmit: 0.0, texture: CartonTexture::Plain, motion: MotionKind::Fixed };
         let shape = if name == "CARTON" { CartonShape::Card } else { CartonShape::Disc };
-        let (w, h, d) = font::render_text(&carton_label_text(shape, &st0), 2, [235, 225, 200, 255]);
+        let (w, h, d) = font::render_text(
+            &carton_label_text(shape, &st0, *language),
+            2,
+            [235, 225, 200, 255],
+        );
         let handle = images.add(rgba_image(w, h, d));
         commands.spawn((
             Sprite { image: handle.clone(), custom_size: Some(Vec2::new(w as f32, h as f32)), ..default() },
@@ -1328,8 +1475,28 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, pending: Res
         label_handles.push(handle);
     }
     commands.insert_resource(CartonLabels { card: label_handles[0].clone(), disc: label_handles[1].clone() });
-    spawn_label(&mut commands, &mut images, "CARTONS: MOLETTE = OPACITE, T = TEXTURE, M = MOUVEMENT", Vec3::new(zx, -348.0, 0.9), 2, [235, 225, 200, 255]);
-    spawn_plate_label(&mut commands, &mut images, "MAINTENIR LE CLIC DROIT ET SECOUER: AGITER LE BAC", Vec3::new(2.0 * ZONE_SPACING, -300.0, 0.9), 2, [235, 225, 200, 255], Color::srgba(0.04, 0.04, 0.05, 0.75));
+        spawn_localized_label(
+        &mut commands,
+        &mut images,
+        *language,
+        "CARTONS: MOLETTE = OPACITE, T = TEXTURE, M = MOUVEMENT",
+        "MASKS: WHEEL = OPACITY, T = TEXTURE, M = MOTION",
+        Vec3::new(zx, -348.0, 0.9),
+        2,
+        [235, 225, 200, 255],
+    );
+
+    spawn_localized_plate_label(
+        &mut commands,
+        &mut images,
+        *language,
+        "MAINTENIR LE CLIC DROIT ET SECOUER: AGITER LE BAC",
+        "HOLD RIGHT CLICK AND SHAKE: AGITATE THE TRAY",
+        Vec3::new(2.0 * ZONE_SPACING, -300.0, 0.9),
+        2,
+        [235, 225, 200, 255],
+        Color::srgba(0.04, 0.04, 0.05, 0.75),
+    );
 
     // Analyse du négatif sélectionné (2 lignes, largeur fixe de 36 caractères)
     let mut info_handles: Vec<Handle<Image>> = Vec::new();
@@ -1343,7 +1510,11 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, pending: Res
         info_handles.push(handle);
     }
     // Bouton du volet (bande d'essai / balayage) + son panneau animé
-    let (sw, sh_, sd) = font::render_text("VOLET: OFF      ", 2, [240, 240, 240, 255]);
+    let (sw, sh_, sd) = font::render_text(
+        if en { "SHUTTER: OFF      " } else { "VOLET: OFF      " },
+        2,
+        [240, 240, 240, 255],
+    );
     let shutter_handle = images.add(rgba_image(sw, sh_, sd));
     commands.spawn((
         Sprite::from_color(Color::srgb(0.20, 0.20, 0.25), Vec2::new(210.0, 40.0)),
@@ -1371,17 +1542,27 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, pending: Res
         Sprite::from_color(Color::srgba(0.04, 0.04, 0.05, 0.94), Vec2::new(450.0, 160.0)),
         Transform::from_xyz(zx + 360.0, 269.0, 0.8),
     ));
-    for (txt, x, y) in [("TEMPS", 29.0_f32, 284.0_f32), ("TAILLE", 35.0, 260.0)] {
-        spawn_label(&mut commands, &mut images, txt, Vec3::new(zx + 145.0 + x, y, 0.9), 2, [150, 150, 140, 255]);
-    }
-    {
-        let (pw, ph, pd) = font::render_text("FILTRATION", 2, [150, 150, 140, 255]);
-        commands.spawn((
-            Sprite { image: images.add(rgba_image(pw, ph, pd)), color: Color::srgba(1.0, 1.0, 1.0, 0.0), custom_size: Some(Vec2::new(pw as f32, ph as f32)), ..default() },
-            Transform::from_xyz(zx + 145.0 + 59.0, 236.0, 0.9),
-            ColorOnly([1.0, 1.0, 1.0, 1.0]),
-        ));
-    }
+    spawn_localized_label(
+        &mut commands,
+        &mut images,
+        *language,
+        "TEMPS",
+        "TIME",
+        Vec3::new(zx + 145.0 + 29.0, 284.0, 0.9),
+        2,
+        [150, 150, 140, 255],
+    );
+
+    spawn_localized_label(
+        &mut commands,
+        &mut images,
+        *language,
+        "TAILLE",
+        "SIZE",
+        Vec3::new(zx + 145.0 + 35.0, 260.0, 0.9),
+        2,
+        [150, 150, 140, 255],
+    );
     commands.insert_resource(InfoLabels {
         l1: info_handles[0].clone(),
         l2: info_handles[1].clone(),
@@ -1413,23 +1594,157 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, pending: Res
 
     // --- Étiquettes ---
     let lab_txt = [235u8, 225, 200, 255];
-    let titles = ["TABLE DE TRAVAIL", "AGRANDISSEUR", "PAILLASSE", "FIL A LINGE"];
-    for (i, t) in titles.iter().enumerate() {
-        spawn_label(&mut commands, &mut images, t, Vec3::new(i as f32 * ZONE_SPACING - if i == 1 { 440.0 } else { 0.0 }, 335.0, 0.9), 3, lab_txt);
+        let titles = [
+        ("TABLE DE TRAVAIL", "WORK TABLE"),
+        ("AGRANDISSEUR", "ENLARGER"),
+        ("PAILLASSE", "WET BENCH"),
+        ("FIL A LINGE", "DRYING LINE"),
+    ];
+
+    for (i, (french, english)) in titles.iter().enumerate() {
+        spawn_localized_label(
+            &mut commands,
+            &mut images,
+            *language,
+            french,
+            english,
+            Vec3::new(
+                i as f32 * ZONE_SPACING - if i == 1 { 440.0 } else { 0.0 },
+                335.0,
+                0.9,
+            ),
+            3,
+            lab_txt,
+        );
     }
-    spawn_label(&mut commands, &mut images, "PELLICULE (NEGATIFS)", Vec3::new(0.0, 168.0, 0.9), 2, lab_txt);
-    spawn_label(&mut commands, &mut images, "PAPIER", Vec3::new(-400.0, -88.0, 0.9), 2, lab_txt);
-    spawn_label(&mut commands, &mut images, "LUMIERE", Vec3::new(540.0, 140.0, 11.2), 2, lab_txt);
-    spawn_plate_label(&mut commands, &mut images, "CHEVALET", Vec3::new(EASEL_CENTER.x, EASEL_CENTER.y - 175.0, 0.9), 2, lab_txt, Color::srgba(0.04, 0.04, 0.05, 0.8));
-    spawn_label(&mut commands, &mut images, "TAILLE", Vec3::new(zx - 270.0, -125.0, 0.9), 2, lab_txt);
-    spawn_label(&mut commands, &mut images, "TEMPS", Vec3::new(zx - 270.0, 55.0, 0.9), 2, lab_txt);
-    spawn_label(&mut commands, &mut images, "LANCER (ESPACE)", Vec3::new(zx + 330.0, -130.0, 0.9), 2, lab_txt);
+
+    spawn_localized_label(
+        &mut commands,
+        &mut images,
+        *language,
+        "PELLICULE (NEGATIFS)",
+        "FILM (NEGATIVES)",
+        Vec3::new(0.0, 168.0, 0.9),
+        2,
+        lab_txt,
+    );
+
+    spawn_localized_label(
+        &mut commands,
+        &mut images,
+        *language,
+        "PAPIER",
+        "PAPER",
+        Vec3::new(-400.0, -88.0, 0.9),
+        2,
+        lab_txt,
+    );
+
+    spawn_localized_label(
+        &mut commands,
+        &mut images,
+        *language,
+        "LUMIERE",
+        "LIGHT",
+        Vec3::new(540.0, 140.0, 11.2),
+        2,
+        lab_txt,
+    );
+
+    spawn_localized_plate_label(
+        &mut commands,
+        &mut images,
+        *language,
+        "CHEVALET",
+        "EASEL",
+        Vec3::new(EASEL_CENTER.x, EASEL_CENTER.y - 175.0, 0.9),
+        2,
+        lab_txt,
+        Color::srgba(0.04, 0.04, 0.05, 0.8),
+    );
+
+    spawn_localized_label(
+        &mut commands,
+        &mut images,
+        *language,
+        "TAILLE",
+        "SIZE",
+        Vec3::new(zx - 270.0, -125.0, 0.9),
+        2,
+        lab_txt,
+    );
+
+    spawn_localized_label(
+        &mut commands,
+        &mut images,
+        *language,
+        "TEMPS",
+        "TIME",
+        Vec3::new(zx - 270.0, 55.0, 0.9),
+        2,
+        lab_txt,
+    );
+
+    spawn_localized_label(
+        &mut commands,
+        &mut images,
+        *language,
+        "LANCER (ESPACE)",
+        "START (SPACE)",
+        Vec3::new(zx + 330.0, -130.0, 0.9),
+        2,
+        lab_txt,
+    );
+
     let plate = Color::srgb(0.04, 0.04, 0.05);
-    spawn_plate_label(&mut commands, &mut images, "REVELATEUR (2 MIN)", Vec3::new(tray_x(Bath::Developer), 85.0, 0.9), 2, [245, 245, 245, 255], plate);
-    spawn_plate_label(&mut commands, &mut images, "ARRET (30 S)", Vec3::new(tray_x(Bath::Stop), 85.0, 0.9), 2, [245, 245, 245, 255], plate);
-    spawn_plate_label(&mut commands, &mut images, "FIXATEUR (3 MIN)", Vec3::new(tray_x(Bath::Fixer), 85.0, 0.9), 2, [245, 245, 245, 255], plate);
-    spawn_label(&mut commands, &mut images, "CLIC DROIT: DECROCHER", Vec3::new(WIRE_CENTER.x, 40.0, 0.9), 2, lab_txt);
-    for i in 0..4usize {
+
+    spawn_localized_plate_label(
+        &mut commands,
+        &mut images,
+        *language,
+        "REVELATEUR (2 MIN)",
+        "DEVELOPER (2 MIN)",
+        Vec3::new(tray_x(Bath::Developer), 85.0, 0.9),
+        2,
+        [245, 245, 245, 255],
+        plate,
+    );
+
+    spawn_localized_plate_label(
+        &mut commands,
+        &mut images,
+        *language,
+        "ARRET (30 S)",
+        "STOP BATH (30 SEC)",
+        Vec3::new(tray_x(Bath::Stop), 85.0, 0.9),
+        2,
+        [245, 245, 245, 255],
+        plate,
+    );
+
+    spawn_localized_plate_label(
+        &mut commands,
+        &mut images,
+        *language,
+        "FIXATEUR (3 MIN)",
+        "FIXER (3 MIN)",
+        Vec3::new(tray_x(Bath::Fixer), 85.0, 0.9),
+        2,
+        [245, 245, 245, 255],
+        plate,
+    );
+
+    spawn_localized_label(
+        &mut commands,
+        &mut images,
+        *language,
+        "CLIC DROIT: DECROCHER",
+        "RIGHT CLICK: UNCLIP",
+        Vec3::new(WIRE_CENTER.x, 40.0, 0.9),
+        2,
+        lab_txt,
+    );
+        for i in 0..4usize {
         let cx = i as f32 * ZONE_SPACING;
         if i > 0 {
             spawn_label(&mut commands, &mut images, "<", Vec3::new(cx - 615.0, 0.0, 11.6), 4, [30, 30, 30, 255]);
@@ -1521,7 +1836,9 @@ fn handle_click(
     latents: Res<Latents>,
     sheets: Query<&PaperSheet>,
     negs: Res<Negatives>,
+    language: Res<preferences::Language>,
 ) {
+    let english = *language == preferences::Language::English;
     if !mouse.just_pressed(MouseButton::Left) {
         return;
     }
@@ -1581,10 +1898,32 @@ fn handle_click(
                         if pr.can_export(now, cfg.0.drying_secs) {
                             match latents.0.get(&id) {
                                 Some(lat) => export_print(pr, lat, &negs),
-                                None => println!("Cette épreuve est vierge : rien à exporter."),
+                                None => println!(
+                                    "{}",
+                                    if english {
+                                        "This print is blank: nothing to export."
+                                    } else {
+                                        "Cette épreuve est vierge : rien à exporter."
+                                    }
+                                ),
                             }
-                        } else if let Some(r) = pr.export_remaining_secs(now, cfg.0.drying_secs) {
-                            println!("Encore en séchage : export possible dans {:.0} s.", r.ceil());
+                        } else if let Some(r) =
+                            pr.export_remaining_secs(now, cfg.0.drying_secs)
+                        {
+                            println!(
+                                "{}",
+                                if english {
+                                    format!(
+                                        "Still drying: export possible in {:.0} s.",
+                                        r.ceil()
+                                    )
+                                } else {
+                                    format!(
+                                        "Encore en séchage : export possible dans {:.0} s.",
+                                        r.ceil()
+                                    )
+                                }
+                            );
                         }
                         return;
                     }
@@ -1592,10 +1931,33 @@ fn handle_click(
                         let secs = pr.bath_secs(now);
                         let total = pr.displayed_bath_secs(now);
                         pr.leave_bath(now);
+
                         if (total - secs).abs() > 0.5 {
-                            println!("Papier {id} sorti du bain après {secs:.0} s (total dans ce bac : {total:.0} s).");
+                            println!(
+                                "{}",
+                                if english {
+                                    format!(
+                                        "Paper {id} removed from bath after {secs:.0} s (total in this tray: {total:.0} s)."
+                                    )
+                                } else {
+                                    format!(
+                                        "Papier {id} sorti du bain après {secs:.0} s (total dans ce bac : {total:.0} s)."
+                                    )
+                                }
+                            );
                         } else {
-                            println!("Papier {id} sorti du bain après {secs:.0} s.");
+                            println!(
+                                "{}",
+                                if english {
+                                    format!(
+                                        "Paper {id} removed from bath after {secs:.0} s."
+                                    )
+                                } else {
+                                    format!(
+                                        "Papier {id} sorti du bain après {secs:.0} s."
+                                    )
+                                }
+                            );
                         }
                     }
                     _ => {}
@@ -1620,7 +1982,14 @@ fn handle_click(
         HotspotKind::Shutter => requests.shutter = true,
         HotspotKind::Carton(_) => requests.carton = Some(entity),
         HotspotKind::Trash => {
-            println!("Corbeille : dépose ici une épreuve ratée pour la supprimer définitivement.");
+            println!(
+                "{}",
+                if english {
+                    "Trash: drop a failed print here to permanently delete it."
+                } else {
+                    "Corbeille : dépose ici une épreuve ratée pour la supprimer définitivement."
+                }
+            );
         }
         HotspotKind::StorageBox => requests.open_gallery = true,
         HotspotKind::GalleryCard(_) | HotspotKind::ImportRow(_) => {}
@@ -1636,7 +2005,14 @@ fn handle_click(
             print.state = PrintState::Out { since: UnixMillis::now() };
             if light.0 == Light::White {
                 print.white_secs = 0.5;
-                println!("Papier sorti en lumière blanche : il est déjà voilé !");
+                println!(
+                    "{}",
+                    if english {
+                        "Paper exposed to white light: it is already fogged!"
+                    } else {
+                        "Papier sorti en lumière blanche : il est déjà voilé !"
+                    }
+                );
             }
             print.size_cm = requests.paper.size_cm();
             print.surface = requests.paper.surface;
@@ -1743,6 +2119,7 @@ fn wheel_controls(
     lab: Res<Lab>,
     time: Res<Time>,
     mut toast: ResMut<Toast>,
+    language: Res<preferences::Language>,
 ) {
     let mut dfilt = [0.0_f32; 3];
     let mut dsize = 0.0_f32;
@@ -1776,7 +2153,12 @@ fn wheel_controls(
         let before = en.scale;
         en.scale = (en.scale * (1.0 + 0.08 * dsize)).clamp(0.5, 2.5);
         if (en.scale - before).abs() > 1e-6 {
-            toast.text = format!("TAILLE {:+.0} %  = X{:.2}", (en.scale / before - 1.0) * 100.0, en.scale);
+            toast.text = format!(
+                "{} {:+.0} %  = X{:.2}",
+                if *language == preferences::Language::English { "SIZE" } else { "TAILLE" },
+                (en.scale / before - 1.0) * 100.0,
+                en.scale
+            );
             toast.until = now + 1.8;
         }
         println!("Grandissement : x{:.2}", en.scale);
@@ -1788,7 +2170,12 @@ fn wheel_controls(
         let step = if big { 5.0 } else { 1.0 };
         en.secs = (en.secs + dtime * step).clamp(1.0, 300.0);
         if (en.secs - before).abs() > 1e-6 {
-            toast.text = format!("TEMPS {:+.0} S  = {:.0} S", en.secs - before, en.secs);
+            toast.text = format!(
+                "{} {:+.0} S  = {:.0} S",
+                if *language == preferences::Language::English { "TIME" } else { "TEMPS" },
+                en.secs - before,
+                en.secs
+            );
             toast.until = now + 1.8;
         }
         println!("Temps d'exposition : {:.0} s", en.secs);
@@ -1803,7 +2190,13 @@ fn wheel_controls(
         }
         .clamped();
         let new = [en.filt.c, en.filt.m, en.filt.y];
-        for (i, name) in ["CYAN", "MAGENTA", "JAUNE"].iter().enumerate() {
+        let names = if *language == preferences::Language::English {
+            ["CYAN", "MAGENTA", "YELLOW"]
+        } else {
+            ["CYAN", "MAGENTA", "JAUNE"]
+        };
+
+        for (i, name) in names.iter().enumerate() {
             if (new[i] - old[i]).abs() > 1e-6 {
                 toast.text = format!("{name} {:+.0}  = {:.0}", new[i] - old[i], new[i]);
                 toast.until = now + 1.8;
@@ -3175,15 +3568,29 @@ fn spawn_help_label(commands: &mut Commands, images: &mut Assets<Image>, text: &
     ));
 }
 
-fn build_help(commands: &mut Commands, images: &mut Assets<Image>, page: usize) {
-    let (title, lines) = help::PAGES[page];
-    let n = help::PAGES.len();
+fn build_help(
+    commands: &mut Commands,
+    images: &mut Assets<Image>,
+    page: usize,
+    language: preferences::Language,
+) {
+        let pages = match language {
+        preferences::Language::French => help::PAGES,
+        preferences::Language::English => help::PAGES_EN,
+    };
+
+let (title, lines) = pages[page];
+let n = pages.len();
     commands.spawn((
         Sprite::from_color(Color::srgba(0.04, 0.05, 0.08, 0.99), ZONE_SIZE),
         Transform::from_xyz(MENU_X, 0.0, 30.0),
         HelpItem,
     ));
-    spawn_help_label(commands, images, &format!("MODE D'EMPLOI - {title}"), Vec3::new(MENU_X, 320.0, 30.1), 3, [255, 210, 120, 255]);
+    let heading = match language {
+        preferences::Language::French => "MODE D'EMPLOI",
+        preferences::Language::English => "USER GUIDE",
+    };
+    spawn_help_label(commands, images, &format!("{heading} - {title}"), Vec3::new(MENU_X, 320.0, 30.1), 3, [255, 210, 120, 255]);
     spawn_help_label(commands, images, &format!("PAGE {}/{}", page + 1, n), Vec3::new(MENU_X + 560.0, 342.0, 30.1), 2, [150, 150, 160, 255]);
     for (k, line) in lines.iter().enumerate() {
         if line.is_empty() {
@@ -3197,11 +3604,16 @@ fn build_help(commands: &mut Commands, images: &mut Assets<Image>, page: usize) 
         let w = font::text_size(text, 2).0 as f32;
         spawn_help_label(commands, images, text, Vec3::new(MENU_X - 580.0 + w / 2.0, y, 30.1), 2, color);
     }
+    let (prev, close, next) = match language {
+        preferences::Language::French => ("< PRECEDENT", "FERMER", "SUIVANT >"),
+        preferences::Language::English => ("< PREVIOUS", "CLOSE", "NEXT >"),
+    };
+
     for (kind, label, x, w) in [
-        (HotspotKind::HelpPrev, "< PRECEDENT", -300.0_f32, 190.0_f32),
-        (HotspotKind::HelpClose, "FERMER", 0.0, 150.0),
-        (HotspotKind::HelpNext, "SUIVANT >", 300.0, 190.0),
-    ] {
+        (HotspotKind::HelpPrev, prev, -300.0_f32, 190.0_f32),
+        (HotspotKind::HelpClose, close, 0.0, 150.0),
+        (HotspotKind::HelpNext, next, 300.0, 190.0),
+    ] {        
         let enabled = match kind {
             HotspotKind::HelpPrev => page > 0,
             HotspotKind::HelpNext => page + 1 < n,
@@ -3231,12 +3643,20 @@ fn help_system(
     buttons: Query<(&Transform, &Hotspot), With<HelpItem>>,
     mut requests: ResMut<Requests>,
     target: Res<CameraTarget>,
+    language: Res<preferences::Language>,
     mut page: Local<usize>,
 ) {
     let open_req = std::mem::take(&mut requests.open_help);
-    let n = help::PAGES.len();
+    let n = match *language {
+        preferences::Language::French => help::PAGES.len(),
+        preferences::Language::English => help::PAGES_EN.len(),
+    };
     let mut rebuild = false;
     let mut close = false;
+
+    if requests.help_open && language.is_changed() {
+        rebuild = true;
+    }
     if requests.help_open && !target.menu {
         close = true;
     }
@@ -3291,7 +3711,7 @@ fn help_system(
         for e in &items {
             commands.entity(e).despawn();
         }
-        build_help(&mut commands, &mut images, *page);
+        build_help(&mut commands, &mut images, *page, *language);
     }
 }
 
@@ -3374,46 +3794,99 @@ fn paper_labels_system(
     requests: Res<Requests>,
     labels: Option<Res<PaperLabels>>,
     mut images: ResMut<Assets<Image>>,
-    mut last: Local<Option<PaperChoice>>,
+    mut last: Local<Option<(PaperChoice, preferences::Language)>>,
+    language: Res<preferences::Language>,
 ) {
     let Some(labels) = labels else { return };
-    if *last == Some(requests.paper) {
+
+    let key = (requests.paper, *language);
+    if *last == Some(key) {
         return;
     }
-    *last = Some(requests.paper);
+    *last = Some(key);
+
     let c = requests.paper;
+    let en = *language == preferences::Language::English;
+
     let texts = [
         format!("FORMAT: {} CM", c.format_name()),
-        format!("SENS: {}", if c.landscape { "PAYSAGE" } else { "PORTRAIT" }),
-        format!("SURFACE: {}", c.surface.name()),
+        format!(
+            "{}: {}",
+            if en { "ORIENT" } else { "SENS" },
+            if c.landscape {
+                if en { "LANDSCAPE" } else { "PAYSAGE" }
+            } else if en {
+                "PORTRAIT"
+            } else {
+                "PORTRAIT"
+            }
+        ),
+        format!(
+            "SURFACE: {}",
+            c.surface.name(en)
+        ),
     ];
+
     for (handle, text) in labels.0.iter().zip(texts.iter()) {
-        let (w, h, d) = font::render_text(&format!("{:^22}", text), 2, [235, 225, 200, 255]);
-        #[allow(unused_mut)]
+        let (w, h, d) =
+            font::render_text(&format!("{:^22}", text), 2, [235, 225, 200, 255]);
+
         if let Some(mut img) = images.get_mut(handle) {
             *img = rgba_image(w, h, d);
         }
     }
 }
 
-fn menu_resume_refresh(menu: Res<MenuState>, dyn_labels: Option<Res<MenuDyn>>, mut images: ResMut<Assets<Image>>) {
+fn menu_resume_refresh(
+    menu: Res<MenuState>,
+    language: Res<preferences::Language>,
+    dyn_labels: Option<Res<MenuDyn>>,
+    mut images: ResMut<Assets<Image>>,
+) {
     let Some(dyn_labels) = dyn_labels else { return };
-    if !menu.is_changed() {
+
+    if !menu.is_changed() && !language.is_changed() {
         return;
     }
+
+    let en = *language == preferences::Language::English;
+
     let (a, b) = match menu.existing {
-        Some((n, ago)) => (format!("REPRENDRE: {n} EPREUVE(S)"), format!("SAUVEGARDE IL Y A {}", fmt_ago(ago))),
-        None => ("AUCUNE SAUVEGARDE".to_string(), String::new()),
+        Some((n, ago)) => {
+            if en {
+                (
+                    format!("RESUME: {n} PRINT(S)"),
+                    format!("SAVED {}", fmt_ago(ago)),
+                )
+            } else {
+                (
+                    format!("REPRENDRE: {n} EPREUVE(S)"),
+                    format!("SAUVEGARDE IL Y A {}", fmt_ago(ago)),
+                )
+            }
+        }
+        None => (
+            if en {
+                "NO SAVED PROJECT".to_string()
+            } else {
+                "AUCUNE SAUVEGARDE".to_string()
+            },
+            String::new(),
+        ),
     };
-    for (handle, text, width) in [(&dyn_labels.resume, a, 28usize), (&dyn_labels.when, b, 34usize)] {
-        let (w, h, d) = font::render_text(&format!("{:^width$}", text), 2, [235, 225, 200, 255]);
-        #[allow(unused_mut)]
+
+    for (handle, text, width) in [
+        (&dyn_labels.resume, a, 28usize),
+        (&dyn_labels.when, b, 34usize),
+    ] {
+        let (w, h, d) =
+            font::render_text(&format!("{:^width$}", text), 2, [235, 225, 200, 255]);
+
         if let Some(mut img) = images.get_mut(handle) {
             *img = rgba_image(w, h, d);
         }
     }
 }
-
 /// Lit une image et en tire un masque : transparence (PNG) = lumière qui passe ; sans transparence,
 /// le noir bloque la lumière et le blanc la laisse passer.
 fn import_carton(path: &str) -> Result<(CustomMask, Vec<u8>), String> {
@@ -3509,39 +3982,102 @@ fn spawn_import_label(commands: &mut Commands, images: &mut Assets<Image>, text:
     ));
 }
 
-fn build_import_overlay(commands: &mut Commands, images: &mut Assets<Image>, files: &[String]) {
+fn build_import_overlay(
+    commands: &mut Commands,
+    images: &mut Assets<Image>,
+    files: &[String],
+    language: preferences::Language,
+) {
     let zx = ZONE_SPACING;
+    let en = language == preferences::Language::English;
+
     commands.spawn((
         Sprite::from_color(Color::srgba(0.04, 0.04, 0.06, 0.97), ZONE_SIZE),
         Transform::from_xyz(zx, 0.0, 20.0),
         ImportItem,
     ));
+
     let cream = [235, 225, 200, 255];
-    spawn_import_label(commands, images, "IMPORTER UN CARTON", Vec3::new(zx, 320.0, 21.0), 3, cream);
-    spawn_import_label(commands, images, "PNG AVEC TRANSPARENCE: OPAQUE = LUMIERE BLOQUEE", Vec3::new(zx, 285.0, 21.0), 2, [180, 175, 160, 255]);
-    spawn_import_label(commands, images, "SANS TRANSPARENCE: NOIR = LUMIERE BLOQUEE", Vec3::new(zx, 264.0, 21.0), 2, [180, 175, 160, 255]);
+
+    spawn_import_label(
+        commands, images,
+        if en { "IMPORT A MASK" } else { "IMPORTER UN CARTON" },
+        Vec3::new(zx, 320.0, 21.0), 3, cream,
+    );
+
+    spawn_import_label(
+        commands, images,
+        if en {
+            "TRANSPARENT PNG: OPAQUE = LIGHT BLOCKED"
+        } else {
+            "PNG AVEC TRANSPARENCE: OPAQUE = LUMIERE BLOQUEE"
+        },
+        Vec3::new(zx, 285.0, 21.0), 2, [180, 175, 160, 255],
+    );
+
+    spawn_import_label(
+        commands, images,
+        if en {
+            "NO TRANSPARENCY: BLACK = LIGHT BLOCKED"
+        } else {
+            "SANS TRANSPARENCE: NOIR = LUMIERE BLOQUEE"
+        },
+        Vec3::new(zx, 264.0, 21.0), 2, [180, 175, 160, 255],
+    );
+
     if files.is_empty() {
-        spawn_import_label(commands, images, "LE DOSSIER CARTONS/ EST VIDE: AJOUTES-Y DES IMAGES PNG OU JPG", Vec3::new(zx, 100.0, 21.0), 2, cream);
+        spawn_import_label(
+            commands, images,
+            if en {
+                "CARTONS/ FOLDER IS EMPTY: ADD PNG OR JPG IMAGES"
+            } else {
+                "LE DOSSIER CARTONS/ EST VIDE: AJOUTES-Y DES IMAGES PNG OU JPG"
+            },
+            Vec3::new(zx, 100.0, 21.0), 2, cream,
+        );
     }
+
     for (i, name) in files.iter().take(IMPORT_ROWS).enumerate() {
         let y = 225.0 - i as f32 * 38.0;
+
         commands.spawn((
             Sprite::from_color(Color::srgb(0.20, 0.20, 0.25), Vec2::new(560.0, 32.0)),
             Transform::from_xyz(zx, y, 21.0),
-            Hotspot { kind: HotspotKind::ImportRow(i), half: Vec2::new(280.0, 16.0) },
+            Hotspot {
+                kind: HotspotKind::ImportRow(i),
+                half: Vec2::new(280.0, 16.0),
+            },
             ImportItem,
         ));
+
         let shown: String = name.chars().take(40).collect();
-        spawn_import_label(commands, images, &shown, Vec3::new(zx, y, 21.1), 2, [240, 240, 240, 255]);
+        spawn_import_label(
+            commands, images, &shown,
+            Vec3::new(zx, y, 21.1), 2, [240, 240, 240, 255],
+        );
     }
+
     if files.len() > IMPORT_ROWS {
-        let more = format!("... ET {} AUTRE(S) NON AFFICHE(S)", files.len() - IMPORT_ROWS);
-        spawn_import_label(commands, images, &more, Vec3::new(zx, -250.0, 21.0), 2, cream);
+        let more = if en {
+            format!("... AND {} MORE NOT SHOWN", files.len() - IMPORT_ROWS)
+        } else {
+            format!("... ET {} AUTRE(S) NON AFFICHE(S)", files.len() - IMPORT_ROWS)
+        };
+
+        spawn_import_label(
+            commands, images, &more,
+            Vec3::new(zx, -250.0, 21.0), 2, cream,
+        );
     }
+
     spawn_import_label(
         commands,
         images,
-        "CLIC SUR UN FICHIER POUR L'IMPORTER  -  ECHAP OU CLIC AILLEURS: FERMER",
+        if en {
+            "CLICK A FILE TO IMPORT  -  ESC OR CLICK OUTSIDE: CLOSE"
+        } else {
+            "CLIC SUR UN FICHIER POUR L'IMPORTER  -  ECHAP OU CLIC AILLEURS: FERMER"
+        },
         Vec3::new(zx, -338.0, 21.0),
         2,
         [180, 175, 160, 255],
@@ -3562,6 +4098,7 @@ fn import_system(
     mut requests: ResMut<Requests>,
     mut masks: ResMut<CustomMasks>,
     target: Res<CameraTarget>,
+    language: Res<preferences::Language>,
     mut files: Local<Vec<String>>,
 ) {
     let zx = ZONE_SPACING;
@@ -3570,6 +4107,15 @@ fn import_system(
     if requests.import_open && (target.zone != 1 || target.menu) {
         close = true;
     }
+    
+    if requests.import_open && !close && language.is_changed() {
+    for e in &items {
+        commands.entity(e).despawn();
+        }
+        build_import_overlay(&mut commands, &mut images, &files, *language);
+        return;
+    }
+
     if open_req && !requests.import_open && !requests.gallery_open && !target.menu {
         let _ = std::fs::create_dir_all("cartons");
         let mut found: Vec<String> = std::fs::read_dir("cartons")
@@ -3590,7 +4136,7 @@ fn import_system(
         found.sort();
         *files = found;
         requests.import_open = true;
-        build_import_overlay(&mut commands, &mut images, &files);
+        build_import_overlay(&mut commands, &mut images, &files, *language);
         return;
     }
     if !requests.import_open {
@@ -3741,16 +4287,6 @@ fn archive_system(
     }
 }
 
-/// Étiquette sur une plaque (texte clair sur fond sombre, comme les plaquettes des bacs).
-fn spawn_plate_label(commands: &mut Commands, images: &mut Assets<Image>, text: &str, pos: Vec3, scale: u32, color: [u8; 4], plate: Color) {
-    let (w, h) = font::text_size(text, scale);
-    commands.spawn((
-        Sprite::from_color(plate, Vec2::new(w as f32 + 20.0, h as f32 + 12.0)),
-        Transform::from_xyz(pos.x.round(), pos.y.round(), pos.z - 0.05),
-    ));
-    spawn_label(commands, images, text, pos, scale, color);
-}
-
 fn spawn_gallery_label(commands: &mut Commands, images: &mut Assets<Image>, text: &str, pos: Vec3, scale: u32, color: [u8; 4]) {
     let (w, h, data) = font::render_text(text, scale, color);
     let handle = images.add(rgba_image(w, h, data));
@@ -3780,13 +4316,18 @@ fn gallery_system(
     target: Res<CameraTarget>,
     mut dragging: ResMut<Dragging>,
     mut page: Local<usize>,
+    language: Res<preferences::Language>,
 ) {
+    let en = *language == preferences::Language::English;
     let open_req = std::mem::take(&mut requests.open_gallery);
     let mut rebuild = false;
     let mut close = false;
 
     if requests.gallery_open && (target.zone != 0 || target.menu) {
         close = true;
+    }
+     if requests.gallery_open && !close && language.is_changed() {
+        rebuild = true;
     }
     if open_req && !requests.gallery_open && dragging.0.is_none() && !target.menu {
         requests.gallery_open = true;
@@ -3836,7 +4377,14 @@ fn gallery_system(
                     let e = spawn_sheet(&mut commands, &pr, p);
                     dragging.0 = Some(e);
                     dragging.1 = false;
-                    println!("Épreuve {id} sortie de la boîte : clique pour la poser.");
+                    println!(
+                        "{}",
+                        if en {
+                            format!("Print {id} taken out of the box: click to place it.")
+                        } else {
+                            format!("Épreuve {id} sortie de la boîte : clique pour la poser.")
+                        }
+                    );
                 }
                 close = true;
             }
@@ -3864,19 +4412,49 @@ fn gallery_system(
         Transform::from_xyz(0.0, 0.0, 20.0),
         GalleryItem,
     ));
+    let en = *language == preferences::Language::English;
+
     let head = if pages > 1 {
-        format!("BOITE DE RANGEMENT - {} EPREUVE(S) - PAGE {}/{}", stored.len(), *page + 1, pages)
+        if en {
+            format!("STORAGE BOX - {} PRINT(S) - PAGE {}/{}", stored.len(), *page + 1, pages)
+        } else {
+            format!("BOITE DE RANGEMENT - {} EPREUVE(S) - PAGE {}/{}", stored.len(), *page + 1, pages)
+        }
+    } else if en {
+        format!("STORAGE BOX - {} PRINT(S)", stored.len())
     } else {
         format!("BOITE DE RANGEMENT - {} EPREUVE(S)", stored.len())
     };
-    spawn_gallery_label(&mut commands, &mut images, &head, Vec3::new(0.0, 310.0, 21.0), 3, [235, 225, 200, 255]);
+
+    spawn_gallery_label(
+        &mut commands,
+        &mut images,
+        &head,
+        Vec3::new(0.0, 310.0, 21.0),
+        3,
+        [235, 225, 200, 255],
+    );
+
     let hint = if stored.is_empty() {
-        "LA BOITE EST VIDE - DEPOSE-Y UNE EPREUVE SECHE  -  CLIC OU ECHAP POUR FERMER"
+        if en {
+            "THE BOX IS EMPTY - DROP A DRY PRINT HERE  -  CLICK OR ESC TO CLOSE"
+        } else {
+            "LA BOITE EST VIDE - DEPOSE-Y UNE EPREUVE SECHE  -  CLIC OU ECHAP POUR FERMER"
+        }
+    } else if en {
+        "CLICK A PRINT TO TAKE IT OUT  -  CLICK OUTSIDE OR ESC TO CLOSE  -  ARROWS: PAGES"
     } else {
         "CLIC SUR UNE EPREUVE POUR LA SORTIR  -  CLIC AILLEURS OU ECHAP POUR FERMER  -  FLECHES: PAGES"
     };
-    spawn_gallery_label(&mut commands, &mut images, hint, Vec3::new(0.0, -338.0, 21.0), 2, [180, 175, 160, 255]);
 
+    spawn_gallery_label(
+        &mut commands,
+        &mut images,
+        hint,
+        Vec3::new(0.0, -338.0, 21.0),
+        2,
+        [180, 175, 160, 255],
+    );
     let start = *page * GALLERY_PER_PAGE;
     for (idx, id) in stored.iter().skip(start).take(GALLERY_PER_PAGE).enumerate() {
         let col = (idx % 4) as f32;
@@ -3906,19 +4484,169 @@ fn gallery_system(
                 GalleryItem,
             ));
         }
-        spawn_gallery_label(&mut commands, &mut images, &format!("EPREUVE {id}"), Vec3::new(x, y - 112.0, 21.2), 2, [40, 40, 40, 255]);
+                let print_label = if en {
+            format!("PRINT {id}")
+        } else {
+            format!("EPREUVE {id}")
+        };
+
+        spawn_gallery_label(
+            &mut commands,
+            &mut images,
+            &print_label,
+            Vec3::new(x, y - 112.0, 21.2),
+            2,
+            [40, 40, 40, 255],
+        );
     }
 }
 
 // ---------- Étiquettes et menu ----------
 
-fn spawn_label(commands: &mut Commands, images: &mut Assets<Image>, text: &str, pos: Vec3, scale: u32, color: [u8; 4]) {
+fn spawn_label(
+    commands: &mut Commands,
+    images: &mut Assets<Image>,
+    text: &str,
+    pos: Vec3,
+    scale: u32,
+    color: [u8; 4],
+) -> Entity {
     let (w, h, data) = font::render_text(text, scale, color);
     let handle = images.add(rgba_image(w, h, data));
+
     commands.spawn((
-        Sprite { image: handle, custom_size: Some(Vec2::new(w as f32, h as f32)), ..default() },
+        Sprite {
+            image: handle,
+            custom_size: Some(Vec2::new(w as f32, h as f32)),
+            ..default()
+        },
         Transform::from_xyz(pos.x.round(), pos.y.round(), pos.z),
-    ));
+    )).id()
+}
+
+fn spawn_localized_label(
+    commands: &mut Commands,
+    images: &mut Assets<Image>,
+    language: preferences::Language,
+    french: &'static str,
+    english: &'static str,
+    pos: Vec3,
+    scale: u32,
+    color: [u8; 4],
+) -> Entity {
+    let text = if language == preferences::Language::English {
+        english
+    } else {
+        french
+    };
+
+    let (w, h, data) = font::render_text(text, scale, color);
+    let handle = images.add(rgba_image(w, h, data));
+
+    commands.spawn((
+        Sprite {
+            image: handle.clone(),
+            custom_size: Some(Vec2::new(w as f32, h as f32)),
+            ..default()
+        },
+        Transform::from_xyz(pos.x.round(), pos.y.round(), pos.z),
+        LocalizedLabel {
+            french,
+            english,
+            image: handle,
+            scale,
+            color,
+        },
+    )).id()
+}
+
+fn spawn_localized_plate_label(
+    commands: &mut Commands,
+    images: &mut Assets<Image>,
+    language: preferences::Language,
+    french: &'static str,
+    english: &'static str,
+    pos: Vec3,
+    scale: u32,
+    color: [u8; 4],
+    plate_color: Color,
+) -> Entity {
+    let text = if language == preferences::Language::English {
+        english
+    } else {
+        french
+    };
+
+    let (w, h) = font::text_size(text, scale);
+
+    let plate = commands.spawn((
+        Sprite::from_color(
+            plate_color,
+            Vec2::new(w as f32 + 20.0, h as f32 + 12.0),
+        ),
+        Transform::from_xyz(pos.x.round(), pos.y.round(), pos.z - 0.05),
+    )).id();
+
+    let label = spawn_localized_label(
+        commands,
+        images,
+        language,
+        french,
+        english,
+        pos,
+        scale,
+        color,
+    );
+
+    commands.entity(label).insert(LocalizedPlate(plate));
+
+    label
+}
+
+fn refresh_localized_labels(
+    language: Res<preferences::Language>,
+    mut images: ResMut<Assets<Image>>,
+    mut labels: Query<(&mut Sprite, &LocalizedLabel, Option<&LocalizedPlate>)>,
+    mut plates: Query<&mut Sprite, Without<LocalizedLabel>>,
+) {
+    if !language.is_changed() {
+        return;
+    }
+
+    for (mut sprite, label, plate) in &mut labels {
+        let text = if *language == preferences::Language::English {
+            label.english
+        } else {
+            label.french
+        };
+
+        let (w, h, data) = font::render_text(text, label.scale, label.color);
+
+        if let Some(mut image) = images.get_mut(&label.image) {
+            *image = rgba_image(w, h, data);
+        }
+
+        sprite.custom_size = Some(Vec2::new(w as f32, h as f32));
+
+        if let Some(LocalizedPlate(plate_entity)) = plate {
+            if let Ok(mut plate_sprite) = plates.get_mut(*plate_entity) {
+                plate_sprite.custom_size =
+                    Some(Vec2::new(w as f32 + 20.0, h as f32 + 12.0));
+            }
+        }
+    }
+}
+
+fn spawn_menu_label(
+    commands: &mut Commands,
+    images: &mut Assets<Image>,
+    text: &str,
+    pos: Vec3,
+    scale: u32,
+    color: [u8; 4],
+) {
+    let entity = spawn_label(commands, images, text, pos, scale, color);
+    commands.entity(entity).insert(MenuElement);
 }
 
 fn spawn_button(
@@ -3933,17 +4661,34 @@ fn spawn_button(
     let mut e = commands.spawn((
         Sprite::from_color(Color::srgb(0.20, 0.20, 0.25), size),
         Transform::from_xyz(center.x, center.y, 12.1),
+        MenuElement,
     ));
+
     let txt = match btn {
         Some(b) => {
-            e.insert((MenuBg(b), Hotspot { kind: HotspotKind::Menu(b), half: size / 2.0 }));
+            e.insert((
+                MenuBg(b),
+                Hotspot {
+                    kind: HotspotKind::Menu(b),
+                    half: size / 2.0,
+                },
+            ));
             [240, 240, 240, 255]
         }
-        None => [110, 110, 120, 255], // bouton indisponible
+        None => [110, 110, 120, 255],
     };
-    spawn_label(commands, images, text, Vec3::new(center.x, center.y, 12.2), scale, txt);
-}
 
+    let label = spawn_label(
+        commands,
+        images,
+        text,
+        Vec3::new(center.x, center.y, 12.2),
+        scale,
+        txt,
+    );
+
+    commands.entity(label).insert(MenuElement);
+}
 fn fmt_ago(secs: f32) -> String {
     if secs < 90.0 {
         format!("{:.0} S", secs)
@@ -3954,48 +4699,148 @@ fn fmt_ago(secs: f32) -> String {
     }
 }
 
-fn spawn_menu(commands: &mut Commands, images: &mut Assets<Image>, menu: &MenuState) -> (Handle<Image>, Handle<Image>) {
+fn spawn_menu(
+    commands: &mut Commands,
+    images: &mut Assets<Image>,
+    menu: &MenuState,
+    language: preferences::Language,
+) -> (Handle<Image>, Handle<Image>) {
     let c = |x: f32, y: f32| Vec2::new(MENU_X + x, y);
     let l = |x: f32, y: f32| Vec3::new(MENU_X + x, y, 12.2);
     let txt = [235u8, 235, 235, 255];
     let dim = [150u8, 150, 160, 255];
+    let en = language == preferences::Language::English;
 
     commands.spawn((
         Sprite::from_color(Color::srgb(0.08, 0.08, 0.10), ZONE_SIZE),
         Transform::from_xyz(MENU_X, 0.0, 12.0),
     ));
-    spawn_label(commands, images, "LABO PHOTO", l(0.0, 300.0), 8, txt);
-    spawn_label(commands, images, "DEVELOPPEMENT ARGENTIQUE EN TEMPS REEL", l(0.0, 245.0), 2, dim);
-
+   spawn_menu_label(
+    commands,
+    images,
+    if en { "PHOTO LAB" } else { "LABO PHOTO" },
+    l(0.0, 300.0),
+    8,
+    txt,
+    );
+    spawn_menu_label(
+        commands,
+        images,
+        if en { "REAL-TIME FILM DARKROOM SIMULATOR" } else { "DEVELOPPEMENT ARGENTIQUE EN TEMPS REEL" },
+        l(0.0, 245.0),
+        2,
+        dim,
+    );
     // Mode
-    spawn_label(commands, images, "MODE", l(-300.0, 190.0), 3, txt);
-    spawn_button(commands, images, Some(MenuBtn::Mode(Mode::BlackAndWhite)), "NOIR ET BLANC", c(-300.0, 135.0), Vec2::new(320.0, 48.0), 2);
-    spawn_button(commands, images, Some(MenuBtn::Mode(Mode::Color)), "COULEUR", c(-300.0, 80.0), Vec2::new(320.0, 48.0), 2);
+    spawn_menu_label(commands, images, if en { "MODE" } else { "MODE" }, l(-300.0, 190.0), 3, txt);
+    spawn_button(commands, images, Some(MenuBtn::Mode(Mode::BlackAndWhite)), if en { "BLACK & WHITE" } else { "NOIR ET BLANC" }, c(-300.0, 135.0), Vec2::new(320.0, 48.0), 2);
+    spawn_button(commands, images, Some(MenuBtn::Mode(Mode::Color)), if en { "COLOR" } else { "COULEUR" }, c(-300.0, 80.0), Vec2::new(320.0, 48.0), 2);
 
     // Fermeture
-    spawn_label(commands, images, "FERMETURE", l(-300.0, 20.0), 3, txt);
-    spawn_button(commands, images, Some(MenuBtn::Close(ClosePolicy::Strict)), "STRICT", c(-410.0, -35.0), Vec2::new(200.0, 48.0), 2);
-    spawn_button(commands, images, Some(MenuBtn::Close(ClosePolicy::Tolerant)), "TOLERANT", c(-190.0, -35.0), Vec2::new(200.0, 48.0), 2);
-    spawn_label(commands, images, "STRICT: LES BAINS CONTINUENT", l(-300.0, -85.0), 2, dim);
-    spawn_label(commands, images, "TOLERANT: TEMPS FIGE A LA FERMETURE", l(-300.0, -110.0), 2, dim);
+    spawn_menu_label(commands, images, if en { "CLOSING" } else { "FERMETURE" }, l(-300.0, 20.0), 3, txt);
+    spawn_button(commands, images, Some(MenuBtn::Close(ClosePolicy::Strict)), if en { "STRICT" } else { "STRICT" }, c(-410.0, -35.0), Vec2::new(200.0, 48.0), 2);
+    spawn_button(commands, images, Some(MenuBtn::Close(ClosePolicy::Tolerant)), if en { "TOLERANT" } else { "TOLERANT" }, c(-190.0, -35.0), Vec2::new(200.0, 48.0), 2);
+    spawn_menu_label(commands, images, if en { "STRICT: BATHS KEEP RUNNING" } else { "STRICT: LES BAINS CONTINUENT" }, l(-300.0, -85.0), 2, dim);
+    spawn_menu_label(commands, images, if en { "TOLERANT: TIME PAUSES WHEN CLOSED" } else { "TOLERANT: TEMPS FIGE A LA FERMETURE" }, l(-300.0, -110.0), 2, dim);
 
     // Séchage
-    spawn_label(commands, images, "SECHAGE", l(-300.0, -160.0), 3, txt);
-    let presets: [(&str, u64); 5] = [("1 MIN", 60), ("10 MIN", 600), ("1 H", 3600), ("2 H", 7200), ("6 H", 21600)];
-    for (i, (label, secs)) in presets.iter().enumerate() {
+    spawn_menu_label(commands, images, if en { "DRYING" } else { "SECHAGE" }, l(-300.0, -160.0), 3, txt);
+
+    let presets: [(&str, &str, u64); 5] = [
+        ("1 MIN", "1 MIN", 60),
+        ("10 MIN", "10 MIN", 600),
+        ("1 H", "1 HR", 3600),
+        ("2 H", "2 HR", 7200),
+        ("6 H", "6 HR", 21600),
+    ];
+
+    for (i, (fr, eng, secs)) in presets.iter().enumerate() {
         let x = -300.0 + (i as f32 - 2.0) * 120.0;
-        spawn_button(commands, images, Some(MenuBtn::Dry(*secs)), label, c(x, -215.0), Vec2::new(110.0, 44.0), 2);
+        spawn_button(
+            commands,
+            images,
+            Some(MenuBtn::Dry(*secs)),
+            if en { eng } else { fr },
+            c(x, -215.0),
+            Vec2::new(110.0, 44.0),
+            2,
+        );
     }
-    spawn_label(commands, images, "AVANT D'EXPORTER L'EPREUVE (1 MIN = TEST)", l(-300.0, -262.0), 2, dim);
+
+    spawn_menu_label(
+        commands,
+        images,
+        if en {
+            "BEFORE EXPORTING THE PRINT (1 MIN = TEST)"
+        } else {
+            "AVANT D'EXPORTER L'EPREUVE (1 MIN = TEST)"
+        },
+        l(-300.0, -262.0),
+        2,
+        dim,
+    );
     // Mode d'emploi
-    spawn_button(commands, images, Some(MenuBtn::Help), "MODE D'EMPLOI", c(490.0, 318.0), Vec2::new(240.0, 44.0), 2);
+    spawn_button(
+        commands,
+        images,
+        Some(MenuBtn::Help),
+        if en { "USER GUIDE" } else { "MODE D'EMPLOI" },
+        c(490.0, 318.0),
+        Vec2::new(240.0, 44.0),
+        2,
+    );
+    // Choix de la langue
+    spawn_button(
+        commands,
+        images,
+        Some(MenuBtn::Language(preferences::Language::French)),
+        "FR",
+        c(410.0, 260.0),
+        Vec2::new(100.0, 40.0),
+        2,
+    );
+    spawn_button(
+        commands,
+        images,
+        Some(MenuBtn::Language(preferences::Language::English)),
+        "EN",
+        c(570.0, 260.0),
+        Vec2::new(100.0, 40.0),
+        2,
+    );
     // Repère de version : permet de vérifier d'un coup d'œil que la bonne version tourne
-    spawn_label(commands, images, "VERSION COULEUR 02/12 J", l(-440.0, -335.0), 2, [90, 90, 100, 255]);
+    spawn_menu_label(
+        commands,
+        images,
+        if en { "COLOR VERSION 02/12 J" } else { "VERSION COULEUR 02/12 J" },
+        l(-440.0, -335.0),
+        2,
+        [90, 90, 100, 255],
+    );
 
     // Images
-    spawn_label(commands, images, "IMAGES (6 MAX, DANS L'ORDRE)", l(300.0, 190.0), 2, txt);
+    spawn_menu_label(
+        commands,
+        images,
+        if en { "IMAGES (6 MAX, IN ORDER)" } else { "IMAGES (6 MAX, DANS L'ORDRE)" },
+        l(300.0, 190.0),
+        2,
+        txt,
+    );
+
     if menu.images.is_empty() {
-        spawn_label(commands, images, "AUCUNE IMAGE JPG/PNG DANS CE DOSSIER", l(300.0, 100.0), 2, dim);
+        spawn_menu_label(
+            commands,
+            images,
+            if en {
+                "NO JPG/PNG IMAGE IN THIS FOLDER"
+            } else {
+                "AUCUNE IMAGE JPG/PNG DANS CE DOSSIER"
+            },
+            l(300.0, 100.0),
+            2,
+            dim,
+        );
     }
     for (i, name) in menu.images.iter().take(8).enumerate() {
         let y = 135.0 - i as f32 * 40.0;
@@ -4004,11 +4849,19 @@ fn spawn_menu(commands: &mut Commands, images: &mut Assets<Image>, menu: &MenuSt
     }
 
     // Démarrage
-    spawn_button(commands, images, Some(MenuBtn::Start), "NOUVEAU PROJET", c(300.0, -225.0), Vec2::new(300.0, 50.0), 3);
+   spawn_button(
+        commands,
+        images,
+        Some(MenuBtn::Start),
+        if en { "NEW PROJECT" } else { "NOUVEAU PROJET" },
+        c(300.0, -225.0),
+        Vec2::new(300.0, 50.0),
+        3,
+    );
     let _ = menu.existing;
     spawn_button(commands, images, Some(MenuBtn::Resume), " ", c(300.0, -295.0), Vec2::new(440.0, 50.0), 2);
-    let resume_label = spawn_dyn_label(commands, images, Vec3::new(MENU_X + 300.0, -295.0, 12.3), 28);
-    let when_label = spawn_dyn_label(commands, images, Vec3::new(MENU_X + 300.0, -332.0, 12.2), 34);
+    let resume_label = spawn_menu_dyn_label(commands, images, Vec3::new(MENU_X + 300.0, -295.0, 12.3), 28);
+    let when_label = spawn_menu_dyn_label(commands, images, Vec3::new(MENU_X + 300.0, -332.0, 12.2), 34);
     (resume_label, when_label)
 }
 
@@ -4016,6 +4869,7 @@ fn menu_actions(
     mut requests: ResMut<Requests>,
     mut menu: ResMut<MenuState>,
     mut start: ResMut<StartRequest>,
+    mut language: ResMut<preferences::Language>,
     target: Res<CameraTarget>,
     persist_res: Res<Persist>,
 ) {
@@ -4046,11 +4900,59 @@ fn menu_actions(
             }
         }
         MenuBtn::Resume => start.0 = Some(StartKind::Resume),
+        MenuBtn::Language(new_language) => {
+        if *language != new_language {
+            *language = new_language;
+
+            if let Err(error) = preferences::save(new_language) {
+                eprintln!("Impossible d'enregistrer la langue : {error}");
+            }
+        }
+    }
         MenuBtn::Help => requests.open_help = true,
     }
 }
 
-fn menu_visual(menu: Res<MenuState>, mut q: Query<(&MenuBg, &mut Sprite)>) {
+fn menu_rebuild(
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+    menu: Res<MenuState>,
+    language: Res<preferences::Language>,
+    mut dyn_labels: ResMut<MenuDyn>,
+    query: Query<Entity, With<MenuElement>>,
+    mut previous_language: Local<Option<preferences::Language>>,
+) {
+    // Premier passage : mémoriser la langue initiale sans reconstruire.
+    if previous_language.is_none() {
+        *previous_language = Some(*language);
+        return;
+    }
+
+    // Rien à faire si la langue n'a pas changé.
+    if *previous_language == Some(*language) {
+        return;
+    }
+
+    *previous_language = Some(*language);
+
+    // Supprimer les anciens éléments du menu.
+    for entity in &query {
+        commands.entity(entity).despawn();
+    }
+
+    // Reconstruire le menu dans la nouvelle langue.
+    let (resume, when) = spawn_menu(&mut commands, &mut images, &menu, *language);
+
+    // Mettre à jour les références des textes dynamiques.
+    dyn_labels.resume = resume;
+    dyn_labels.when = when;
+}
+
+fn menu_visual(
+    menu: Res<MenuState>,
+    language: Res<preferences::Language>,
+    mut q: Query<(&MenuBg, &mut Sprite)>,
+) {
     for (bg, mut s) in &mut q {
         let on = match bg.0 {
             MenuBtn::Mode(m) => menu.mode == m,
@@ -4059,6 +4961,7 @@ fn menu_visual(menu: Res<MenuState>, mut q: Query<(&MenuBg, &mut Sprite)>) {
             MenuBtn::Image(i) => menu.selected.contains(&i),
             MenuBtn::Start => !menu.selected.is_empty(),
             MenuBtn::Resume => menu.existing.is_some(),
+            MenuBtn::Language(lang) => *language == lang,
             MenuBtn::Help => false,
         };
         s.color = match bg.0 {
@@ -4178,20 +5081,33 @@ fn carton_visual(mut q: Query<(&Carton, &CartonStyle, &mut Sprite), Changed<Cart
     }
 }
 
-fn carton_label_text(shape: CartonShape, st: &CartonStyle) -> String {
-    let name = match shape {
-        CartonShape::Card => "CARTON",
-        CartonShape::Disc => "ROND  ",
-        CartonShape::Custom(_) => "PERSO ",
+fn carton_label_text(
+    shape: CartonShape,
+    st: &CartonStyle,
+    language: preferences::Language,
+) -> String {
+    let name = match (shape, language) {
+        (CartonShape::Card, preferences::Language::French) => "CARTON",
+        (CartonShape::Disc, preferences::Language::French) => "ROND  ",
+        (CartonShape::Custom(_), preferences::Language::French) => "PERSO ",
+        (CartonShape::Card, preferences::Language::English) => "CARD  ",
+        (CartonShape::Disc, preferences::Language::English) => "ROUND ",
+        (CartonShape::Custom(_), preferences::Language::English) => "CUSTOM",
     };
-    let opacity = ((1.0 - st.transmit) * 100.0).round() as i32;
-    format!("{name} OPAC {opacity:3}% {} {}", st.texture.name(), st.motion.name())
-}
 
+    let opacity = ((1.0 - st.transmit) * 100.0).round() as i32;
+
+    format!(
+        "{name} OPAC {opacity:3}% {} {}",
+        st.texture.name(language),
+        st.motion.name(language)
+    )
+}
 fn carton_labels(
     styles: Query<(&Carton, &CartonStyle), Changed<CartonStyle>>,
     labels: Res<CartonLabels>,
     mut images: ResMut<Assets<Image>>,
+    language: Res<preferences::Language>,
 ) {
     for (c, st) in &styles {
         let handle = match c.0 {
@@ -4199,7 +5115,11 @@ fn carton_labels(
             CartonShape::Disc => &labels.disc,
             CartonShape::Custom(_) => continue,
         };
-        let (w, h, d) = font::render_text(&carton_label_text(c.0, st), 2, [235, 225, 200, 255]);
+        let (w, h, d) = font::render_text(
+            &carton_label_text(c.0, st, *language),
+            2,
+            [235, 225, 200, 255],
+        );
         #[allow(unused_mut)]
         if let Some(mut img) = images.get_mut(handle) {
             *img = rgba_image(w, h, d);
@@ -4251,7 +5171,8 @@ fn shutter_controls(
     mut sh: ResMut<Shutter>,
     labels: Res<InfoLabels>,
     mut images: ResMut<Assets<Image>>,
-    mut last: Local<Option<(ShutterMode, u32)>>,
+    mut last: Local<Option<(ShutterMode, u32, preferences::Language)>>,
+    language: Res<preferences::Language>,
 ) {
     if requests.shutter {
         requests.shutter = false;
@@ -4261,6 +5182,7 @@ fn shutter_controls(
             ShutterMode::Sweep => ShutterMode::Off,
         };
     }
+
     if scroll.delta.y != 0.0 {
         if let Some(p) = cursor_world(&windows, &cams) {
             for (t, h) in &hotspots {
@@ -4271,22 +5193,43 @@ fn shutter_controls(
             }
         }
     }
-    let key = (sh.mode, sh.steps);
+
+    let key = (sh.mode, sh.steps, *language);
     if *last == Some(key) {
         return;
     }
     *last = Some(key);
+
     let text = match sh.mode {
-        ShutterMode::Off => "VOLET: OFF".to_string(),
-        ShutterMode::Strip => format!("VOLET: BANDES {:2}", sh.steps),
-        ShutterMode::Sweep => "VOLET: BALAYAGE".to_string(),
+        ShutterMode::Off => {
+            if *language == preferences::Language::English {
+                "SHUTTER: OFF".to_string()
+            } else {
+                "VOLET: OFF".to_string()
+            }
+        }
+        ShutterMode::Strip => {
+            if *language == preferences::Language::English {
+                format!("SHUTTER: STRIPS {:2}", sh.steps)
+            } else {
+                format!("VOLET: BANDES {:2}", sh.steps)
+            }
+        }
+        ShutterMode::Sweep => {
+            if *language == preferences::Language::English {
+                "SHUTTER: SWEEP".to_string()
+            } else {
+                "VOLET: BALAYAGE".to_string()
+            }
+        }
     };
-    let (w, h, d) = font::render_text(&format!("{:<16}", text), 2, [240, 240, 240, 255]);
-    #[allow(unused_mut)]
+
+    let (w, h, d) = font::render_text(&text, 2, [240, 240, 240, 255]);
     if let Some(mut img) = images.get_mut(&labels.shutter) {
         *img = rgba_image(w, h, d);
     }
 }
+
 
 /// Le panneau sombre du volet suit son bord pendant l'exposition.
 fn shutter_visual(
@@ -4337,64 +5280,137 @@ fn negative_info(
     mut images: ResMut<Assets<Image>>,
     lab: Res<Lab>,
     mut requests: ResMut<Requests>,
-    mut last: Local<Option<(Option<usize>, i32, bool)>>,
+    mut last: Local<Option<(Option<usize>, i32, bool, preferences::Language)>>,
+    language: Res<preferences::Language>,
 ) {
     let color = lab.0.mode == Mode::Color;
-    let info = selected.0.and_then(|i| negs.0.get(i)).and_then(|n| n.as_ref()).map(|n| n.info);
+    let english = *language == preferences::Language::English;
+
+    let info = selected.0
+        .and_then(|i| negs.0.get(i))
+        .and_then(|n| n.as_ref())
+        .map(|n| n.info);
+
     // Nouveau projet ou nouvelle vue choisie : en couleur, on part des réglages conseillés
     if requests.autopose {
         if let Some(inf) = info {
             if color {
                 en.filt = inf.sug_filt;
                 en.secs = recommended_secs_color(&inf, en.scale).round().clamp(1.0, 300.0);
-                println!(
-                    "Réglages conseillés appliqués : {:.0} s, C {:.0} M {:.0} J {:.0} (touche A pour les rétablir).",
-                    en.secs, en.filt.c, en.filt.m, en.filt.y
-                );
+
+                if english {
+                    println!(
+                        "Recommended settings applied: {:.0} s, C {:.0} M {:.0} Y {:.0} (press A to restore).",
+                        en.secs, en.filt.c, en.filt.m, en.filt.y
+                    );
+                } else {
+                    println!(
+                        "Réglages conseillés appliqués : {:.0} s, C {:.0} M {:.0} J {:.0} (touche A pour les rétablir).",
+                        en.secs, en.filt.c, en.filt.m, en.filt.y
+                    );
+                }
             }
             requests.autopose = false;
         }
     }
+
     if keys.just_pressed(KeyCode::KeyA) {
         if let Some(inf) = info {
             if color {
                 en.filt = inf.sug_filt;
                 en.secs = recommended_secs_color(&inf, en.scale).round().clamp(1.0, 300.0);
-                println!(
-                    "Pose et filtration conseillées appliquées : {:.0} s, C {:.0} M {:.0} J {:.0}.",
-                    en.secs, en.filt.c, en.filt.m, en.filt.y
-                );
+
+                if english {
+                    println!(
+                        "Recommended exposure and filtration applied: {:.0} s, C {:.0} M {:.0} Y {:.0}.",
+                        en.secs, en.filt.c, en.filt.m, en.filt.y
+                    );
+                } else {
+                    println!(
+                        "Pose et filtration conseillées appliquées : {:.0} s, C {:.0} M {:.0} J {:.0}.",
+                        en.secs, en.filt.c, en.filt.m, en.filt.y
+                    );
+                }
             } else {
                 en.secs = recommended_secs(&inf, en.scale).round().clamp(1.0, 300.0);
-                println!("Pose conseillée appliquée : {:.0} s (grandissement x{:.2}).", en.secs, en.scale);
+
+                if english {
+                    println!(
+                        "Recommended exposure applied: {:.0} s (magnification x{:.2}).",
+                        en.secs, en.scale
+                    );
+                } else {
+                    println!(
+                        "Pose conseillée appliquée : {:.0} s (grandissement x{:.2}).",
+                        en.secs, en.scale
+                    );
+                }
             }
         }
     }
-    let key = (selected.0, (en.scale * 100.0).round() as i32, color);
+
+    // La langue fait partie de la clé pour rafraîchir le panneau lors du changement FR/EN.
+    let key = (
+        selected.0,
+        (en.scale * 100.0).round() as i32,
+        color,
+        *language,
+    );
+
     if *last == Some(key) {
         return;
     }
     *last = Some(key);
+
     let (l1, l2) = match info {
         Some(inf) => (
-            format!("NEGATIF {}  CONTRASTE {}", inf.density_name(), inf.contrast_name()),
+            if english {
+                format!(
+                    "NEGATIVE {}  CONTRAST {}",
+                    inf.density_name(*language),
+                    inf.contrast_name(*language)
+                )
+            } else {
+                format!(
+                    "NEGATIF {}  CONTRASTE {}",
+                    inf.density_name(*language),
+                    inf.contrast_name(*language)
+                )
+            },
             if color {
                 format!(
-                    "POSE {:.0} S  C{:.0} M{:.0} J{:.0} [A]",
+                    "{} {:.0} S  C{:.0} M{:.0} {}{:.0} [A]",
+                    if english { "EXPOSURE" } else { "POSE" },
                     recommended_secs_color(&inf, en.scale),
                     inf.sug_filt.c,
                     inf.sug_filt.m,
+                    if english { "Y" } else { "J" },
                     inf.sug_filt.y
                 )
+            } else if english {
+                format!(
+                    "RECOMMENDED EXPOSURE: {:.0} S [A]",
+                    recommended_secs(&inf, en.scale)
+                )
             } else {
-                format!("POSE CONSEILLEE: {:.0} S [A]", recommended_secs(&inf, en.scale))
+                format!(
+                    "POSE CONSEILLEE: {:.0} S [A]",
+                    recommended_secs(&inf, en.scale)
+                )
             },
         ),
-        None => ("AUCUN NEGATIF SELECTIONNE".to_string(), String::new()),
+        None => (
+            if english {
+                "NO NEGATIVE SELECTED".to_string()
+            } else {
+                "AUCUN NEGATIF SELECTIONNE".to_string()
+            },
+            String::new(),
+        ),
     };
+
     for (handle, text) in [(&labels.l1, l1), (&labels.l2, l2)] {
         let (w, h, d) = font::render_text(&format!("{:<36}", text), 2, [235, 225, 200, 255]);
-        #[allow(unused_mut)]
         if let Some(mut img) = images.get_mut(handle) {
             *img = rgba_image(w, h, d);
         }
@@ -4418,21 +5434,37 @@ fn filt_label(
     en: Res<Enlarger>,
     labels: Res<InfoLabels>,
     mut images: ResMut<Assets<Image>>,
-    mut last: Local<Option<(bool, i32, i32, i32)>>,
+    mut last: Local<Option<(bool, i32, i32, i32, preferences::Language)>>,
+    language: Res<preferences::Language>,
 ) {
     let color = lab.0.mode == Mode::Color;
-    let key = (color, en.filt.c as i32, en.filt.m as i32, en.filt.y as i32);
+    let key = (
+        color,
+        en.filt.c as i32,
+        en.filt.m as i32,
+        en.filt.y as i32,
+        *language,
+    );
+
     if *last == Some(key) {
         return;
     }
     *last = Some(key);
+
     let text = if color {
-        format!("C{:3.0} M{:3.0} J{:3.0}", en.filt.c, en.filt.m, en.filt.y)
+        format!(
+            "C{:3.0} M{:3.0} {}{:3.0}",
+            en.filt.c,
+            en.filt.m,
+            if *language == preferences::Language::English { "Y" } else { "J" },
+            en.filt.y
+        )
     } else {
         String::new()
     };
+
     let (w, h, d) = font::render_text(&format!("{:<14}", text), 2, [235, 225, 200, 255]);
-    #[allow(unused_mut)]
+
     if let Some(mut img) = images.get_mut(&labels.filt) {
         *img = rgba_image(w, h, d);
     }
@@ -4440,13 +5472,55 @@ fn filt_label(
 
 // ---------- Retour visuel des molettes ----------
 
-fn spawn_dyn_label(commands: &mut Commands, images: &mut Assets<Image>, pos: Vec3, chars: usize) -> Handle<Image> {
-    let (w, h, d) = font::render_text(&" ".repeat(chars), 2, [235, 225, 200, 255]);
+fn spawn_dyn_label(
+    commands: &mut Commands,
+    images: &mut Assets<Image>,
+    pos: Vec3,
+    chars: usize,
+) -> Handle<Image> {
+    let (w, h, d) = font::render_text(
+        &" ".repeat(chars),
+        2,
+        [235, 225, 200, 255],
+    );
+
     let handle = images.add(rgba_image(w, h, d));
+
     commands.spawn((
-        Sprite { image: handle.clone(), custom_size: Some(Vec2::new(w as f32, h as f32)), ..default() },
+        Sprite {
+            image: handle.clone(),
+            custom_size: Some(Vec2::new(w as f32, h as f32)),
+            ..default()
+        },
         Transform::from_xyz(pos.x.round(), pos.y.round(), pos.z),
     ));
+
+    handle
+}
+fn spawn_menu_dyn_label(
+    commands: &mut Commands,
+    images: &mut Assets<Image>,
+    pos: Vec3,
+    chars: usize,
+) -> Handle<Image> {
+    let (w, h, d) = font::render_text(
+        &" ".repeat(chars),
+        2,
+        [235, 225, 200, 255],
+    );
+
+    let handle = images.add(rgba_image(w, h, d));
+
+    commands.spawn((
+        Sprite {
+            image: handle.clone(),
+            custom_size: Some(Vec2::new(w as f32, h as f32)),
+            ..default()
+        },
+        Transform::from_xyz(pos.x.round(), pos.y.round(), pos.z),
+        MenuElement,
+    ));
+
     handle
 }
 

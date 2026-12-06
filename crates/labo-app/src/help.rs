@@ -1,9 +1,11 @@
 //! Mode d'emploi affiché depuis le menu d'accueil.
 //! Lignes commençant par « # » : sous-titres. Largeur maximale : 96 caractères (police 5x7 à l'échelle 2).
 
+#[cfg(test)]
 pub const MAX_COLS: usize = 96;
-pub const MAX_LINES: usize = 25;
 
+#[cfg(test)]
+pub const MAX_LINES: usize = 25;
 pub const PAGES: &[(&str, &[&str])] = &[
     ("BIENVENUE", &[
         "# PRINCIPE",
@@ -177,13 +179,187 @@ pub const PAGES: &[(&str, &[&str])] = &[
     ]),
 ];
 
+
+/// English version of the user guide.
+pub const PAGES_EN: &[(&str, &[&str])] = &[
+    ("WELCOME", &[
+        "# PRINCIPLE",
+        "Labo Photo simulates a film darkroom in real time: expose paper under the",
+        "enlarger, develop it in three baths, dry it, then export it as a PNG file.",
+        "Everything follows real time: a 2 minute bath really takes 2 minutes.",
+        "",
+        "# START A PROJECT (THIS PAGE)",
+        "- MODE: BLACK AND WHITE or COLOR (orange mask negative, cyan/magenta/yellow filters).",
+        "- IMAGES: up to 6 JPG/PNG images from the program folder. These are your negatives.",
+        "- CLOSING: STRICT = baths keep running while you are away (wall clock).",
+        "  TOLERANT = bath timers stop when you close the program.",
+        "- DRYING: time before a print can be exported (1 min to test, up to 6 hours).",
+        "- NEW PROJECT starts a project. RESUME loads the last saved project.",
+        "",
+        "# BACK TO THE MENU",
+        "The MENU button, at the top left of each area, saves the project and returns here.",
+        "You can then resume this project or start another one (color or black and white).",
+        "A new project moves the previous save to the labo_projet.bak folder.",
+    ]),
+    ("MOVING AROUND AND LIGHT", &[
+        "# THE 4 AREAS",
+        "- 1 = TABLE: negatives, paper box, waste bin, storage box, light selector.",
+        "- 2 = ENLARGER: settings, easel, masks, shutter.",
+        "- 3 = BENCH: the three trays (developer, stop bath, fixer).",
+        "- 4 = DRYING LINE: prints are hung here to dry.",
+        "Use keys 1 to 4, or the < and > bars at the sides of the screen.",
+        "",
+        "# LIGHT (L key, or table selector: click WHITE, RED or OFF)",
+        "- WHITE: everything is visible, but paper fogs very quickly!",
+        "- RED: safe light. Paper is barely affected. This is the working light.",
+        "- OFF: complete darkness. Nothing can fog the paper.",
+        "Paper remains light-sensitive until it has spent 3 minutes in the fixer.",
+        "Paper taken out of its box under white light is already fogged.",
+    ]),
+    ("THE TABLE", &[
+        "# NEGATIVES",
+        "The thumbnails at the top are your negatives. Click one to select it:",
+        "it is then projected onto the enlarger easel.",
+        "",
+        "# PAPER",
+        "- Three buttons above the paper box set the SIZE, ORIENTATION (portrait or",
+        "  landscape) and SURFACE of the next sheet. Click to cycle through the options.",
+        "- Click the paper box: a sheet is now in your hand and follows the mouse.",
+        "  Click to put it down: on the easel, in a tray, on the line or on the table.",
+        "",
+        "# WASTE BIN",
+        "Drop a failed print here: it is permanently deleted, including its files.",
+        "",
+        "# STORAGE BOX",
+        "- Put a dry, unhooked print here to store it.",
+        "- Click the box to open it and see all your prints (arrows: pages).",
+        "- Click a print to take it out. Escape or right click: close.",
+    ]),
+    ("THE ENLARGER: SETTINGS", &[
+        "# NEGATIVE AND ANALYZER",
+        "The panel at the top right describes the selected negative and suggested exposure.",
+        "Key A: apply the suggested settings (exposure and, in color, filtration).",
+        "",
+        "# SETTINGS (mouse wheel on a dial, or keyboard keys)",
+        "- TIME: wheel or up/down arrows. Steps of 1 s up to 30 s, then 5 s (300 s max).",
+        "- SIZE: wheel or left/right arrows, from X0.5 to X2.5. At X1.00 the image is 18 cm",
+        "  high. A larger image is less bright: exposure increases with the square of magnification.",
+        "- COLOR: three CYAN, MAGENTA, YELLOW dials (CC units, steps of 5, from 0 to 200).",
+        "  Adding a color filter reduces that color in the print.",
+        "",
+        "# FRAMING",
+        "The head rises as magnification increases. The light frame on the easel shows image size",
+        "and framing. The easel leaves a small white margin: high magnification crops the photo,",
+        "while low magnification surrounds it with white.",
+    ]),
+    ("THE ENLARGER: EXPOSURE", &[
+        "# MAKING AN EXPOSURE",
+        "1. Take a sheet from the table, move it to the easel and click to put it down.",
+        "2. Set time, size (and color filtration), and place masks if needed.",
+        "3. Switch to red light, then press the exposure button (or press SPACE).",
+        "During exposure, the timer counts down to zero. Settings are locked when exposure starts.",
+        "You can expose the same sheet several times, even with a different negative.",
+        "",
+        "# MASKS (at the bottom of the area)",
+        "Move a mask over the image to block some of the light.",
+        "- WHEEL: opacity. T: texture (plain, grain, grid). M: movement during exposure",
+        "  (fixed, back and forth, orbit).",
+        "- + CUSTOM MASK: import your own masks. Put PNG or JPG images in the cartons/ folder",
+        "  (next to the program). Transparent PNG: opaque areas block light. Without",
+        "  transparency: black areas block light. Delete removes an imported mask.",
+        "",
+        "# SHUTTER (SHUTTER button)",
+        "Click: OFF, STRIPS (test strip), SWEEP. Wheel: number of strips. Each test strip",
+        "gets a different exposure (the first gets the full exposure). Sweep reveals the image",
+        "from left to right.",
+    ]),
+    ("THE BENCH: DEVELOPING", &[
+        "# THE THREE BATHS",
+        "- DEVELOPER: 2 min (90 to 150 s). The image appears. Too short: pale and flat.",
+        "  Too long: gray fog in the highlights.",
+        "- STOP BATH: 30 s. It stops development.",
+        "- FIXER: at least 3 min. The image becomes stable and no longer light-sensitive.",
+        "",
+        "# HANDLING",
+        "- Click a sheet to pick it up, then click a tray to immerse it. Click the sheet to remove it.",
+        "- An LED timer under each sheet counts its time in the tray. If you remove it too soon,",
+        "  put it back: the timer resumes where it stopped.",
+        "- AGITATION: hold right click over a tray and shake the mouse. The bath works",
+        "  up to 30 percent faster.",
+        "- Several sheets in one tray: their timers are offset to keep them readable.",
+    ]),
+    ("THE DRYING LINE AND EXPORT", &[
+        "# DRYING",
+        "Hang a fixed print on the line: two clips hold it. It dries for the time",
+        "selected in the menu, and a timer shows the remaining time.",
+        "- Right click a dry print: it is unhooked and exported. Then click to put it on the table.",
+        "- Right click a print on the table to export it again.",
+        "",
+        "# EXPORT",
+        "The epreuve_N.png file is written to the program folder, at full resolution",
+        "(up to 3000 px wide), using the paper size and surface (glossy, grain...).",
+        "The console log tracks the export.",
+    ]),
+    ("PAPER TYPES", &[
+        "# SIZES (in cm)",
+        "9X13, 10X15, 13X13, 13X18, 15X21, 18X24, 20X25, 20X30 and 24X30,",
+        "in portrait or landscape orientation.",
+        "Sheets are shown to scale. Larger sheets overlap slightly in the trays.",
+        "",
+        "# SURFACES",
+        "- GLOSSY: deepest blacks, with a reflection.",
+        "- PEARL: almost glossy, very fine grain.",
+        "- MATTE: less deep blacks, no reflection.",
+        "- EMBOSSED: raised canvas texture.",
+        "- GRAINY: pronounced grain.",
+        "The surface changes the appearance on screen and in the exported file.",
+        "",
+        "# FRAMING THE PHOTO",
+        "Adjust SIZE until the light frame matches the sheet. A 3:4 image on 3:4 paper",
+        "needs a slightly lower magnification to be seen in full.",
+    ]),
+    ("SAVING AND TIPS", &[
+        "# SAVING",
+        "The project is saved automatically every 5 seconds in the labo_projet folder",
+        "(use the LABO_PROJET environment variable to choose another folder). Sheets in trays,",
+        "on the line, on the table or in the box are saved, along with imported masks.",
+        "",
+        "# TIPS",
+        "- Starting values for black and white: exposure 20 s at X1.00, developer 120 s,",
+        "  stop bath 30 s, fixer 180 s.",
+        "- Print too bright: expose longer. Too dark: expose for less time.",
+        "- To find the right exposure, make a test strip with the shutter.",
+        "- Color: key A sets filtration for a neutral gray. Then fine tune C, M and Y.",
+        "- Gray fog over the whole print often comes from white light or an overlong development.",
+        "- If you cannot see anything, check the light (L key).",
+    ]),
+    ("KEYS AND CONTROLS", &[
+        "# KEYBOARD",
+        "- 1 to 4: change area.                 - L: change the light.",
+        "- A: suggested settings.               - SPACE: start exposure.",
+        "- UP/DOWN ARROWS: time.                - LEFT/RIGHT ARROWS: size.",
+        "- T / M on a mask: texture / movement. - DELETE on an imported mask: remove it.",
+        "- ESCAPE: close a window (box, import, this user guide).",
+        "",
+        "# MOUSE",
+        "- Click: select, pick up a sheet, put it down, open the box.",
+        "- Wheel on a dial or mask: adjust.",
+        "- Hold right click over a tray and shake: agitate the bath.",
+        "- Right click a print on the line or table: unhook and export.",
+        "",
+        "Enjoy your printing!",
+    ]),
+];
+
+
 #[cfg(test)]
+
 mod tests {
     use super::*;
 
     #[test]
     fn pages_fit_the_screen() {
-        for (title, lines) in PAGES {
+        for (title, lines) in PAGES.iter().chain(PAGES_EN.iter()) {
             assert!(lines.len() <= MAX_LINES, "{title}: trop de lignes");
             for l in lines.iter() {
                 let body = l.strip_prefix("# ").unwrap_or(l);
@@ -197,7 +373,9 @@ mod tests {
         let ok = ":-.,/()!?'+_=<>% ";
         let accents = "ÉÈÊËÀÂÄÔÖÎÏÛÙÜÇ";
         for (title, lines) in PAGES {
-            for c in title.chars().chain(lines.iter().flat_map(|l| l.chars())) {
+            for c in title.chars().chain(
+                lines.iter().flat_map(|l| l.strip_prefix("# ").unwrap_or(l).chars())
+            ) {
                 let u = c.to_uppercase().next().unwrap_or(c);
                 assert!(
                     u.is_ascii_alphanumeric() || ok.contains(u) || accents.contains(u),

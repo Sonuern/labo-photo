@@ -64,15 +64,21 @@ pub enum Surface {
 }
 
 impl Surface {
-    pub fn name(self) -> &'static str {
-        match self {
-            Surface::Glossy => "BRILLANT",
-            Surface::Pearl => "PERLE",
-            Surface::Matte => "MAT",
-            Surface::Linen => "GAUFRE",
-            Surface::Grain => "GRANULEUX",
-        }
+pub fn name(self, english: bool) -> &'static str {
+    match (self, english) {
+        (Surface::Glossy, false) => "BRILLANT",
+        (Surface::Pearl, false) => "PERLE",
+        (Surface::Matte, false) => "MAT",
+        (Surface::Linen, false) => "GAUFRE",
+        (Surface::Grain, false) => "GRANULEUX",
+
+        (Surface::Glossy, true) => "GLOSSY",
+        (Surface::Pearl, true) => "PEARL",
+        (Surface::Matte, true) => "MATTE",
+        (Surface::Linen, true) => "LINEN",
+        (Surface::Grain, true) => "GRAIN",
     }
+}
 
     pub fn next(self) -> Self {
         match self {
