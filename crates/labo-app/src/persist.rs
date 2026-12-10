@@ -84,6 +84,8 @@ pub struct LatentDisk {
     pub w: u32,
     pub h: u32,
     pub data: Vec<f32>,
+    /// Image couleur mémorisée (vide en noir et blanc ou ancienne sauvegarde).
+    pub rgb: Vec<[f32; 3]>,
     pub doses: Vec<(usize, Vec<f32>)>,
     pub dose_filt: Vec<Option<[f32; 3]>>,
     pub dose_scale: Vec<f32>,
@@ -106,23 +108,41 @@ fn read_f32s(path: &Path) -> io::Result<Vec<f32>> {
 
 pub fn write_latents(dir: &Path, latents: &[LatentDisk]) -> io::Result<()> {
     fs::create_dir_all(dir)?;
+
     for l in latents {
         write_f32s(&dir.join(format!("latent_{}.bin", l.id)), &l.data)?;
+
+        let rgb_path = dir.join(format!("latent_{}_rgb.bin", l.id));
+
+        if !l.rgb.is_empty() {
+            let rgb: Vec<f32> = l.rgb.iter().flat_map(|pixel| pixel.iter().copied()).collect();
+            write_f32s(&rgb_path, &rgb)?;
+        } else if rgb_path.exists() {
+            fs::remove_file(rgb_path)?;
+        }
+
         for (k, (_, d)) in l.doses.iter().enumerate() {
             write_f32s(&dir.join(format!("latent_{}_dose{}.bin", l.id, k)), d)?;
         }
     }
+
     Ok(())
 }
-
-/// Supprime physiquement les fichiers d'une épreuve jetée (latent + cartes de dose).
+/// Supprime physiquement les fichiers d'une épreuve jetée
+/// (latent, image couleur et cartes de dose).
 pub fn remove_latent(dir: &Path, id: u64) {
     let exact = format!("latent_{id}.bin");
+    let rgb = format!("latent_{id}_rgb.bin");
     let prefix = format!("latent_{id}_dose");
+
     if let Ok(rd) = fs::read_dir(dir) {
         for entry in rd.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
-            if name == exact || (name.starts_with(&prefix) && name.ends_with(".bin")) {
+
+            if name == exact
+                || name == rgb
+                || (name.starts_with(&prefix) && name.ends_with(".bin"))
+            {
                 let _ = fs::remove_file(entry.path());
             }
         }
@@ -157,6 +177,22 @@ pub fn read(dir: &Path) -> io::Result<(SaveFile, Vec<LatentDisk>)> {
     for m in &save.latents {
         let n = (m.w * m.h) as usize;
         let data = read_f32s(&dir.join(format!("latent_{}.bin", m.id)))?;
+        let rgb_path = dir.join(format!("latent_{}_rgb.bin", m.id));
+        let rgb = if rgb_path.exists() {
+            let values = read_f32s(&rgb_path)?;
+            if values.len() != n * 3 {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "image couleur latente corrompue",
+                ));
+            }
+            values
+                .chunks_exact(3)
+                .map(|c| [c[0], c[1], c[2]])
+                .collect()
+        } else {
+            Vec::new()
+        };
         if data.len() != n {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "image latente corrompue"));
         }
@@ -173,6 +209,7 @@ pub fn read(dir: &Path) -> io::Result<(SaveFile, Vec<LatentDisk>)> {
             w: m.w,
             h: m.h,
             data,
+            rgb,
             doses,
             dose_filt: m.dose_filt.clone(),
             dose_scale: m.dose_scale.clone(),
@@ -196,6 +233,7 @@ mod tests {
             w: 2,
             h: 2,
             data: vec![0.1, 0.2, 0.3, 0.4],
+            rgb: vec![[0.1, 0.2, 0.3]; 4],
             doses: vec![(0, vec![1.0, 2.0, 3.0, 4.0])],
             dose_filt: vec![Some([0.0, 40.0, 54.0])],
             dose_scale: vec![1.5],
@@ -232,6 +270,7 @@ mod tests {
         assert_eq!(back.saved_at, UnixMillis(42));
         assert_eq!(back.paths.len(), 2);
         assert_eq!(lat[0].data, vec![0.1, 0.2, 0.3, 0.4]);
+        assert_eq!(lat[0].rgb, vec![[0.1, 0.2, 0.3]; 4]);
         assert_eq!(lat[0].doses[0].1, vec![1.0, 2.0, 3.0, 4.0]);
         assert_eq!(lat[0].dose_filt[0], Some([0.0, 40.0, 54.0]));
         assert_eq!(lat[0].dose_scale, vec![1.5]);

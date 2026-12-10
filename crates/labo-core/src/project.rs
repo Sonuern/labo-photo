@@ -25,9 +25,12 @@ pub struct Project {
     pub negative_path: Option<PathBuf>,
     pub light: Light,
     pub prints: Vec<Print>,
+    /// Ordre de rangement des épreuves dans l'album.
+    /// Les derniers identifiants ajoutés sont consultés en premier.
+    #[serde(default)]
+    pub album_order: Vec<u64>,
     pub closed_at: Option<UnixMillis>,
 }
-
 impl Project {
     pub fn new(name: impl Into<String>, mode: Mode) -> Self {
         Self {
@@ -36,6 +39,7 @@ impl Project {
             negative_path: None,
             light: Light::Red,
             prints: Vec::new(),
+            album_order: Vec::new(),
             closed_at: None,
         }
     }

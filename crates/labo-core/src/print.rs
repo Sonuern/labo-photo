@@ -30,6 +30,9 @@ pub struct Print {
     pub developer_secs: f32,
     pub stop_secs: f32,
     pub fixer_secs: f32,
+    /// Détérioration due au fixage incomplet (0.0 à 1.0).
+    #[serde(default)]
+    pub fixing_damage: f32,
     /// Secondes passées en lumière blanche / rouge alors que l'épreuve était sensible.
     #[serde(default)]
     pub white_secs: f32,
@@ -133,9 +136,22 @@ pub const FIXER_SECS_REQUIRED: f32 = 180.0;
 
 impl Print {
     pub fn new(id: u64) -> Self {
-        Self { id, state: PrintState::InBox, developer_secs: 0.0, stop_secs: 0.0, fixer_secs: 0.0, white_secs: 0.0, red_secs: 0.0, bath_bonus_secs: 0.0, real_secs: [0.0; 3], stored: false, size_cm: [13.0, 18.0], surface: Surface::Glossy }
+        Self {
+            id,
+            state: PrintState::InBox,
+            developer_secs: 0.0,
+            stop_secs: 0.0,
+            fixer_secs: 0.0,
+            fixing_damage: 0.0,
+            white_secs: 0.0,
+            red_secs: 0.0,
+            bath_bonus_secs: 0.0,
+            real_secs: [0.0; 3],
+            stored: false,
+            size_cm: [13.0, 18.0],
+            surface: Surface::Glossy,
+        }
     }
-
     /// Plonge l'épreuve exposée dans un bac.
     pub fn enter_bath(&mut self, bath: Bath, now: UnixMillis) {
         self.bath_bonus_secs = 0.0;
@@ -188,19 +204,44 @@ impl Print {
         }
     }
 
-    /// Le papier craint-il la lumière en ce moment ? (hors boîte, avant fixage complet)
-    pub fn light_sensitive(&self, now: UnixMillis) -> bool {
+
+    /// Sensibilité résiduelle à la lumière : 1.0 = totalement sensible,
+    /// 0.0 = fixage complet.
+    pub fn light_sensitivity(&self, now: UnixMillis) -> f32 {
         match &self.state {
-            PrintState::InBox | PrintState::Drying { .. } | PrintState::Finished => false,
+            PrintState::InBox | PrintState::Drying { .. } | PrintState::Finished => 0.0,
             PrintState::InBath { bath: Bath::Fixer, .. } => {
-                self.fixer_secs + self.effective_bath_secs(now) < FIXER_SECS_REQUIRED
+                let elapsed = self.fixer_secs + self.effective_bath_secs(now);
+                (1.0 - elapsed / FIXER_SECS_REQUIRED).clamp(0.0, 1.0)
             }
-            _ => self.fixer_secs < FIXER_SECS_REQUIRED,
+            _ => (1.0 - self.fixer_secs / FIXER_SECS_REQUIRED).clamp(0.0, 1.0),
         }
     }
 
+    /// Le papier craint-il encore la lumière ?
+    pub fn light_sensitive(&self, now: UnixMillis) -> bool {
+        self.light_sensitivity(now) > 0.0
+    }
+
     pub fn hang(&mut self, now: UnixMillis) {
+        // Potentiel de détérioration proportionnel au fixage manquant.
+        self.fixing_damage =
+            (1.0 - self.fixer_secs / FIXER_SECS_REQUIRED).clamp(0.0, 1.0);
+
         self.state = PrintState::Drying { hung_at: now };
+    }
+
+    /// Détérioration acquise pendant le séchage (0.0 à 1.0).
+    pub fn fixing_damage_at(&self, now: UnixMillis, drying_secs: u64) -> f32 {
+        let progress = match &self.state {
+            PrintState::Drying { hung_at } => {
+                (hung_at.secs_until(now) / drying_secs.max(1) as f32)
+                    .clamp(0.0, 1.0)
+            }
+            _ => 1.0,
+        };
+
+        self.fixing_damage * progress
     }
 
     /// Humidité : 1.0 = trempé, 0.0 = sec. Sert à l'aspect visuel (sombre/brillant).
@@ -233,17 +274,19 @@ impl Print {
     /// Décroche l'épreuve du fil, uniquement si elle est sèche.
     /// Err(secondes restantes) si elle est encore humide.
     pub fn take_down(&mut self, now: UnixMillis, drying_secs: u64) -> Result<(), f32> {
-        match &self.state {
-            PrintState::Drying { .. } => {
-                if self.can_export(now, drying_secs) {
-                    self.state = PrintState::Finished;
-                    Ok(())
-                } else {
-                    Err(self.export_remaining_secs(now, drying_secs).unwrap_or(0.0))
-                }
-            }
-            _ => Err(0.0),
+        if !matches!(self.state, PrintState::Drying { .. }) {
+            return Err(0.0);
         }
+
+        if !self.can_export(now, drying_secs) {
+            return Err(self.export_remaining_secs(now, drying_secs).unwrap_or(0.0));
+        }
+
+        // La détérioration acquise devient définitive.
+        self.fixing_damage = self.fixing_damage_at(now, drying_secs);
+        self.state = PrintState::Finished;
+
+        Ok(())
     }
 
     /// Secondes restantes avant export (None si pas en séchage).
@@ -340,4 +383,37 @@ mod tests {
         }
         assert_eq!(p.bath_secs(t0.plus_secs(86_400)), 90.0);
     }
+
+
+    #[test]
+    fn residual_light_sensitivity_decreases_with_fixing() {
+        let now = UnixMillis(0);
+        let mut p = Print::new(2);
+        p.state = PrintState::Exposed { exposure_id: 2 };
+
+        // Avant fixage : sensibilité totale.
+        assert!((p.light_sensitivity(now) - 1.0).abs() < 1e-4);
+
+        // Après 90 secondes : 50 %.
+        p.fixer_secs = 90.0;
+        assert!((p.light_sensitivity(now) - 0.5).abs() < 1e-4);
+
+        // Après 175 secondes : environ 2,78 %.
+        p.fixer_secs = 175.0;
+        assert!((p.light_sensitivity(now) - (5.0 / 180.0)).abs() < 1e-4);
+
+        // Après 180 secondes : sensibilité nulle.
+        p.fixer_secs = 180.0;
+        assert_eq!(p.light_sensitivity(now), 0.0);
+        assert!(!p.light_sensitive(now));
+
+        // Le temps du bain en cours est également pris en compte.
+        p.fixer_secs = 90.0;
+        p.enter_bath(Bath::Fixer, now);
+        assert!((p.light_sensitivity(now.plus_secs(45)) - 0.25).abs() < 1e-4);
+
+        // Fixage terminé dans le bain : aucune sensibilité résiduelle.
+        assert_eq!(p.light_sensitivity(now.plus_secs(90)), 0.0);
+    }
+
 }

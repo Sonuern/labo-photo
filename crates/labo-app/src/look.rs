@@ -69,6 +69,24 @@ pub fn surface_mod(kind: labo_core::Surface, u_cm: f32, v_cm: f32, coarse: f32) 
     }
 }
 
+/// Reflet progressif du papier brillant.
+/// Les pixels sont RGBA, avec une transparence qui augmente vers le bas.
+pub fn paper_reflection(w: u32, h: u32, intensity: f32) -> Vec<u8> {
+    let mut out = Vec::with_capacity((w * h * 4) as usize);
+
+    for y in 0..h {
+        let t = y as f32 / h.max(1) as f32;
+        let fade = (1.0 - t).powi(2);
+        let alpha = intensity * fade;
+
+        for _x in 0..w {
+            push(&mut out, [1.0, 1.0, 1.0], alpha);
+        }
+    }
+
+    out
+}
+
 /// Mur en plâtre peint : grain fin, grandes taches douces, un peu plus clair en haut.
 pub fn plaster(w: u32, h: u32, base: [f32; 3]) -> Vec<u8> {
     let mut out = Vec::with_capacity((w * h * 4) as usize);

@@ -96,7 +96,6 @@ const TRASH_CENTER: Vec2 = Vec2::new(500.0, -200.0);
 const TRASH_HALF: Vec2 = Vec2::new(70.0, 85.0);
 const BOX_CENTER: Vec2 = Vec2::new(290.0, -215.0);
 const BOX_HALF: Vec2 = Vec2::new(100.0, 70.0);
-const GALLERY_PER_PAGE: usize = 8;
 
 // Paillasse (zone 3) et fil à linge (zone 4)
 const TRAY_Y: f32 = -80.0;
@@ -1007,29 +1006,40 @@ fn fit(w: u32, h: u32, max: Vec2) -> Vec2 {
         [235, 225, 200, 255],
     );
 
-    // Boîte de rangement (clic pour l'ouvrir, dépôt d'une épreuve sèche pour la ranger)
+    // Album photographique fermé (clic pour l'ouvrir).
     commands.spawn((
-        Sprite::from_color(Color::srgb(0.62, 0.46, 0.28), BOX_HALF * 2.0),
+        Sprite::from_color(Color::srgb(0.30, 0.20, 0.13), BOX_HALF * 2.0),
         Transform::from_xyz(BOX_CENTER.x, BOX_CENTER.y, 1.0),
         Hotspot { kind: HotspotKind::StorageBox, half: BOX_HALF },
     ));
+
+    // Tranche claire des pages.
     commands.spawn((
-        Sprite::from_color(Color::srgb(0.72, 0.55, 0.34), Vec2::new(BOX_HALF.x * 2.0 + 10.0, 26.0)),
-        Transform::from_xyz(BOX_CENTER.x, BOX_CENTER.y + BOX_HALF.y - 6.0, 1.1),
+        Sprite::from_color(Color::srgb(0.86, 0.81, 0.69), Vec2::new(BOX_HALF.x * 2.0 - 12.0, 12.0)),
+        Transform::from_xyz(BOX_CENTER.x + 5.0, BOX_CENTER.y - 8.0, 1.1),
     ));
+
+    // Bande de reliure sur le côté gauche.
     commands.spawn((
-        Sprite::from_color(Color::srgb(0.20, 0.14, 0.08), Vec2::new(BOX_HALF.x * 1.5, 8.0)),
-        Transform::from_xyz(BOX_CENTER.x, BOX_CENTER.y + BOX_HALF.y - 6.0, 1.2),
+        Sprite::from_color(Color::srgb(0.16, 0.10, 0.07), Vec2::new(18.0, BOX_HALF.y * 2.0)),
+        Transform::from_xyz(BOX_CENTER.x - BOX_HALF.x + 12.0, BOX_CENTER.y, 1.2),
     ));
-        spawn_localized_label(
+
+    // Plaque de titre sur la couverture.
+    commands.spawn((
+        Sprite::from_color(Color::srgb(0.72, 0.57, 0.34), Vec2::new(105.0, 34.0)),
+        Transform::from_xyz(BOX_CENTER.x + 8.0, BOX_CENTER.y + 12.0, 1.2),
+    ));
+
+    spawn_localized_label(
         &mut commands,
         &mut images,
         *language,
-        "BOITE DE RANGEMENT",
-        "STORAGE BOX",
-        Vec3::new(BOX_CENTER.x, BOX_CENTER.y - BOX_HALF.y - 18.0, 1.2),
+        "ALBUM PHOTO",
+        "PHOTO ALBUM",
+        Vec3::new(BOX_CENTER.x + 8.0, BOX_CENTER.y + 7.0, 1.3),
         2,
-        [235, 225, 200, 255],
+        [35, 25, 16, 255],
     );
 
     commands.spawn((
@@ -1145,11 +1155,30 @@ fn fit(w: u32, h: u32, max: Vec2) -> Vec2 {
         Sprite { image: dark_wall, custom_size: Some(ZONE_SIZE), ..default() },
         Transform::from_xyz(zx, 0.0, 0.05),
     ));
-    let board = images.add(rgba_image(215, 185, look::plaster(215, 185, [0.80, 0.80, 0.77])));
+    // Grand plan de travail en inox brossé, derrière l'agrandisseur et les cartons.
+    let worktop = images.add(rgba_image(512, 256, look::steel(512, 256)));
     commands.spawn((
-        Sprite { image: board, custom_size: Some(Vec2::new(430.0, 370.0)), ..default() },
+        Sprite {
+            image: worktop,
+            custom_size: Some(Vec2::new(1280.0, 400.0)),
+            color: Color::srgb(0.85, 0.85, 0.88),
+            ..default()
+        },
+        Transform::from_xyz(zx, -160.0, 0.2),
+    ));
+
+    // Plateau de l'agrandisseur.
+    let board = images.add(rgba_image(512, 256, look::steel(512, 256)));
+    commands.spawn((
+        Sprite {
+            image: board,
+            custom_size: Some(Vec2::new(430.0, 370.0)),
+            color: Color::srgb(0.90, 0.90, 0.93),
+            ..default()
+        },
         Transform::from_xyz(zx, -140.0, 0.5),
     ));
+
     commands.spawn((
         Sprite::from_color(Color::srgb(0.42, 0.42, 0.40), Vec2::new(430.0, 10.0)),
         Transform::from_xyz(zx, -330.0, 0.55),
@@ -1819,7 +1848,15 @@ fn cycle_light_key(
     }
 }
 
+
+#[derive(bevy::ecs::system::SystemParam)]
+struct ClickResources<'w> {
+    images: ResMut<'w, Assets<Image>>,
+    language: Res<'w, preferences::Language>,
+}
+
 #[allow(clippy::too_many_arguments)]
+
 fn handle_click(
     mut commands: Commands,
     mouse: Res<ButtonInput<MouseButton>>,
@@ -1836,9 +1873,9 @@ fn handle_click(
     latents: Res<Latents>,
     sheets: Query<&PaperSheet>,
     negs: Res<Negatives>,
-    language: Res<preferences::Language>,
+    mut click: ClickResources,
 ) {
-    let english = *language == preferences::Language::English;
+    let english = *click.language == preferences::Language::English;
     if !mouse.just_pressed(MouseButton::Left) {
         return;
     }
@@ -2016,7 +2053,7 @@ fn handle_click(
             }
             print.size_cm = requests.paper.size_cm();
             print.surface = requests.paper.surface;
-            let sheet = spawn_sheet(&mut commands, &print, p);
+            let sheet = spawn_sheet(&mut commands, &mut click.images, &print, p);
             lab.0.prints.push(print);
 
             dragging.0 = Some(sheet);
@@ -2059,7 +2096,7 @@ fn drag_paper(
                 if finished {
                     requests.store = Some(entity);
                 } else {
-                    println!("La boîte ne reçoit que des épreuves sèches et décrochées du fil.");
+                    println!("L'album ne reçoit que des épreuves sèches et décrochées du fil.");
                 }
             } else if easel.0.is_none() && !finished && inside(c, EASEL_CENTER, EASEL_HALF) {
                 t.translation.x = EASEL_CENTER.x;
@@ -2090,13 +2127,26 @@ fn drag_paper(
             } else if inside(c, WIRE_CENTER, WIRE_HALF) {
                 if let Some(p) = lab.0.prints.iter_mut().find(|p| p.id == id) {
                     let loose = matches!(p.state, PrintState::Exposed { .. } | PrintState::Out { .. });
-                    if loose && p.fixer_secs >= FIXER_SECS_REQUIRED {
+
+                    if loose {
+                        let size = paper_units(p);
+                        let fixer_time = p.fixer_secs;
+
                         p.hang(now);
+
                         t.translation.x = c.x.clamp(WIRE_CENTER.x - 450.0, WIRE_CENTER.x + 450.0);
-                        t.translation.y = WIRE_CENTER.y - 105.0;
-                        println!("Papier {id} accroché pour le séchage.");
-                    } else if loose {
-                        println!("Papier {id} pas assez fixé ({:.0} s sur {:.0} s) : il craint encore la lumière.", p.fixer_secs, FIXER_SECS_REQUIRED);
+                        t.translation.y =
+                            WIRE_CENTER.y - 105.0 + 9.0 * UNITS_PER_CM - size.y / 2.0 + 12.0;
+
+                        if fixer_time >= FIXER_SECS_REQUIRED {
+                            println!("Papier {id} accroché pour le séchage : fixage complet.");
+                        } else {
+                            println!(
+                                "Papier {id} accroché avec un fixage incomplet ({:.0} s sur {:.0} s) : détérioration possible pendant le séchage.",
+                                fixer_time,
+                                FIXER_SECS_REQUIRED
+                            );
+                        }
                     }
                 }
             }
@@ -2208,19 +2258,26 @@ fn wheel_controls(
 
 // ---------- Simulation ----------
 
+
 fn accumulate_light(time: Res<Time>, light: Res<LabLight>, mut lab: ResMut<Lab>) {
     let dt = time.delta_secs();
     let now = UnixMillis::now();
+
     for p in &mut lab.0.prints {
-        if p.light_sensitive(now) {
-            match light.0 {
-                Light::White => p.white_secs += dt,
-                Light::Red => p.red_secs += dt,
-                Light::Off => {}
-            }
+        let sensitivity = p.light_sensitivity(now);
+
+        match light.0 {
+            // La lumière blanche est pondérée par la sensibilité résiduelle.
+            Light::White => p.white_secs += dt * sensitivity,
+
+            // On conserve le comportement actuel de la lumière rouge.
+            Light::Red if sensitivity > 0.0 => p.red_secs += dt,
+
+            Light::Red | Light::Off => {}
         }
     }
 }
+
 
 type ProjCache = Option<((usize, u32), Vec<f32>, Vec<[f32; 3]>)>;
 
@@ -2503,6 +2560,28 @@ fn linear_to_srgb(l: f32) -> u8 {
     (c * 255.0 + 0.5) as u8
 }
 
+/// Dégradation d'une épreuve insuffisamment fixée.
+/// La détérioration produit un léger jaunissement et une perte de contraste.
+fn apply_fixing_damage(rgb: [f32; 3], damage: f32) -> [f32; 3] {
+    let d = damage.clamp(0.0, 1.0);
+
+    if d <= 0.0 {
+        return rgb;
+    }
+
+    let contrast = 1.0 - 0.20 * d;
+
+    let r = 0.5 + (rgb[0] - 0.5) * contrast;
+    let g = 0.5 + (rgb[1] - 0.5) * contrast;
+    let b = 0.5 + (rgb[2] - 0.5) * contrast;
+
+    [
+        (r + 0.10 * d).clamp(0.0, 1.0),
+        (g + 0.045 * d).clamp(0.0, 1.0),
+        (b * (1.0 - 0.18 * d)).clamp(0.0, 1.0),
+    ]
+}
+
 /// Image de l'épreuve (niveaux de gris) à l'instant `now`.
 /// Seul le révélateur fait progresser l'image ; la lumière parasite voile le latent.
 fn render_gray(p: &Print, lat: &Latent, now: UnixMillis, wetness: f32) -> Vec<u8> {
@@ -2524,7 +2603,13 @@ fn render_gray(p: &Print, lat: &Latent, now: UnixMillis, wetness: f32) -> Vec<u8
 }
 
 /// Image couleur de l'épreuve (RGBA) à l'instant `now` : trois couches développées.
-fn render_rgba_color(p: &Print, lat: &Latent, now: UnixMillis, wetness: f32) -> Vec<u8> {
+fn render_rgba_color(
+    p: &Print,
+    lat: &Latent,
+    now: UnixMillis,
+    wetness: f32,
+    damage: f32,
+) -> Vec<u8> {
     let in_dev = matches!(p.state, PrintState::InBath { bath: Bath::Developer, .. });
     let dev = p.developer_secs + if in_dev { p.effective_bath_secs(now) } else { 0.0 };
     let fog = ambient_fog_rgb(p.white_secs, p.red_secs);
@@ -2534,18 +2619,55 @@ fn render_rgba_color(p: &Print, lat: &Latent, now: UnixMillis, wetness: f32) -> 
     }
     let (sx, sy) = (p.size_cm[0], p.size_cm[1]);
     let mut out = Vec::with_capacity(lat.rgb.len() * 4);
+
     for (k, e) in lat.rgb.iter().enumerate() {
         let (i, j) = (k as u32 % lat.w, k as u32 / lat.w);
-        let m = look::surface_mod(p.surface, (i as f32 + 0.5) / lat.w as f32 * sx, (j as f32 + 0.5) / lat.h as f32 * sy, 3.0);
+        let m = look::surface_mod(
+            p.surface,
+            (i as f32 + 0.5) / lat.w as f32 * sx,
+            (j as f32 + 0.5) / lat.h as f32 * sy,
+            3.0,
+        );
         let o = develop_rgb(*e, fog, &params);
-        let f = |v: f32| linear_to_srgb((v * m).clamp(0.0, 1.0));
-        out.extend_from_slice(&[f(o[0]), f(o[1]), f(o[2]), 255]);
+        let rgb = apply_fixing_damage(
+            [o[0] * m, o[1] * m, o[2] * m],
+            damage,
+        );
+
+        out.extend_from_slice(&[
+            linear_to_srgb(rgb[0]),
+            linear_to_srgb(rgb[1]),
+            linear_to_srgb(rgb[2]),
+            255,
+        ]);
     }
+
     out
 }
-
 fn gray_to_rgba(gray: &[u8]) -> Vec<u8> {
     gray.iter().flat_map(|&g| [g, g, g, 255]).collect()
+}
+
+/// Convertit une image noir et blanc en RGBA en appliquant
+/// éventuellement la détérioration due au fixage incomplet.
+fn gray_to_rgba_with_damage(gray: &[u8], damage: f32) -> Vec<u8> {
+    if damage <= 0.0 {
+        return gray_to_rgba(gray);
+    }
+
+    gray.iter()
+        .flat_map(|&g| {
+            let v = srgb_to_linear(g);
+            let rgb = apply_fixing_damage([v, v, v], damage);
+
+            [
+                linear_to_srgb(rgb[0]),
+                linear_to_srgb(rgb[1]),
+                linear_to_srgb(rgb[2]),
+                255,
+            ]
+        })
+        .collect()
 }
 
 /// Met à jour l'image visible de chaque papier (≈10 fois par seconde).
@@ -2580,10 +2702,12 @@ fn develop_papers(
             continue;
         }
         let wet = p.wetness(now, cfg.0.drying_secs);
+        let damage = p.fixing_damage_at(now, cfg.0.drying_secs);
+
         let rgba = if lat.rgb.is_empty() {
-            gray_to_rgba(&render_gray(p, lat, now, wet))
+            gray_to_rgba_with_damage(&render_gray(p, lat, now, wet), damage)
         } else {
-            render_rgba_color(p, lat, now, wet)
+            render_rgba_color(p, lat, now, wet, damage)
         };
         match pimgs.0.get(&pi.id) {
             Some(h) => {
@@ -2998,10 +3122,32 @@ fn export_full_res(p: &Print, lw: u32, lh: u32, doses: &[ExportDose]) -> Result<
         .collect();
 
     let path = format!("epreuve_{}.png", p.id);
-    ::image::GrayImage::from_raw(ow, oh, gray)
-        .ok_or_else(|| "dimensions incohérentes".to_string())?
-        .save(&path)
-        .map_err(|e| e.to_string())?;
+
+    if p.fixing_damage <= 0.0 {
+        ::image::GrayImage::from_raw(ow, oh, gray)
+            .ok_or_else(|| "dimensions incohérentes".to_string())?
+            .save(&path)
+            .map_err(|e| e.to_string())?;
+    } else {
+        let rgb: Vec<u8> = gray
+            .iter()
+            .flat_map(|&g| {
+                let v = srgb_to_linear(g);
+                let c = apply_fixing_damage([v, v, v], p.fixing_damage);
+                [
+                    linear_to_srgb(c[0]),
+                    linear_to_srgb(c[1]),
+                    linear_to_srgb(c[2]),
+                ]
+            })
+            .collect();
+
+        ::image::RgbImage::from_raw(ow, oh, rgb)
+            .ok_or_else(|| "dimensions incohérentes".to_string())?
+            .save(&path)
+            .map_err(|e| e.to_string())?;
+    }
+
     Ok(format!("{path} ({ow}x{oh})"))
 }
 
@@ -3075,8 +3221,16 @@ fn export_full_res_color(p: &Print, lw: u32, lh: u32, doses: &[ExportDose]) -> R
         let (x, y) = (k as u32 % ow, k as u32 / ow);
         let m = look::surface_mod(p.surface, (x as f32 + 0.5) / ow as f32 * p.size_cm[0], (y as f32 + 0.5) / oh as f32 * p.size_cm[1], 1.0);
         let o = develop_rgb(*e, fog, &params);
-        let f = |v: f32| linear_to_srgb((v * m).clamp(0.0, 1.0));
-        raw.extend_from_slice(&[f(o[0]), f(o[1]), f(o[2])]);
+        let rgb = apply_fixing_damage(
+            [o[0] * m, o[1] * m, o[2] * m],
+            p.fixing_damage,
+        );
+
+        raw.extend_from_slice(&[
+            linear_to_srgb(rgb[0]),
+            linear_to_srgb(rgb[1]),
+            linear_to_srgb(rgb[2]),
+        ]);
     }
     let path = format!("epreuve_{}.png", p.id);
     ::image::RgbImage::from_raw(ow, oh, raw)
@@ -3088,10 +3242,24 @@ fn export_full_res_color(p: &Print, lw: u32, lh: u32, doses: &[ExportDose]) -> R
 
 // ---------- Feuilles ----------
 
-fn spawn_sheet(commands: &mut Commands, print: &Print, p: Vec2) -> Entity {
+fn spawn_sheet(
+    commands: &mut Commands,
+    images: &mut Assets<Image>,
+    print: &Print,
+    p: Vec2,
+) -> Entity {
             let id = print.id;
             let size = paper_units(print);
             let gloss = print.surface.gloss();
+            let reflection = if gloss > 0.0 {
+                Some(images.add(rgba_image(
+                    128,
+                    128,
+                    look::paper_reflection(128, 128, gloss * 0.25),
+                )))
+            } else {
+                None
+            };
             let mut sheet = commands.spawn((
                 Sprite::from_color(Color::WHITE, size),
                 Transform::from_xyz(p.x, p.y, 2.0 + id as f32 * 0.01),
@@ -3123,10 +3291,14 @@ fn spawn_sheet(commands: &mut Commands, print: &Print, p: Vec2) -> Entity {
                     Transform::from_xyz(0.0, 0.0, 0.001),
                     PaperImage { id },
                 ));
-                // reflet du papier brillant : voile clair sur le haut de la feuille
-                if gloss > 0.0 {
+                // Reflet progressif du papier brillant.
+                if let Some(reflection) = &reflection {
                     parent.spawn((
-                        Sprite::from_color(Color::srgba(1.0, 1.0, 1.0, gloss * 0.25), Vec2::new(size.x, size.y * 0.35)),
+                        Sprite {
+                            image: reflection.clone(),
+                            custom_size: Some(Vec2::new(size.x, size.y * 0.35)),
+                            ..default()
+                        },
                         Transform::from_xyz(0.0, size.y * 0.325, 0.6),
                     ));
                 }
@@ -3201,6 +3373,88 @@ fn spawn_frame_images(commands: &mut Commands, negs: &[Option<NegativeData>]) {
 /// - Strict   : les bains ont continué pendant l'absence (horloge murale).
 /// - Tolérant : les épreuves en bac sont retirées à l'heure de la dernière sauvegarde.
 /// Le séchage, lui, continue toujours. On reprend en lumière rouge.
+
+/// Reconstruit une image latente à partir de ses données sauvegardées.
+/// Les négatifs fournis servent uniquement à reconstruire les anciennes images couleur
+/// qui ne disposent pas encore d'un fichier RGB.
+fn restore_latent(
+    l: LatentDisk,
+    prints: &[Print],
+    negatives: &[Option<NegativeData>],
+) -> Latent {
+    let (gw, gh, data, doses): (u32, u32, Vec<f32>, Vec<Dose>) = if l.paper_space {
+        let doses = l
+            .doses
+            .into_iter()
+            .enumerate()
+            .map(|(k, (frame, d))| Dose {
+                frame,
+                scale: l.dose_scale.get(k).copied().unwrap_or(1.0)
+                    * if l.geom_v2 { 1.0 } else { 20.0 * UNITS_PER_CM / PROJ_H1 },
+                data: d,
+                filt: l.dose_filt.get(k).copied().flatten(),
+            })
+            .collect();
+        (l.w, l.h, l.data, doses)
+    } else {
+        // Ancienne sauvegarde : l'image remplissait le cadre 130×170 du papier.
+        let (gw, gh) = grid_for(Vec2::new(15.0, 20.0) * UNITS_PER_CM);
+        let rect = fit(l.w, l.h, Vec2::new(130.0, 170.0));
+        let legacy_scale = rect.y / 200.0 * 20.0 * UNITS_PER_CM / PROJ_H1;
+        let data = legacy_to_paper(&l.data, l.w, l.h, rect, gw, gh);
+        let doses = l
+            .doses
+            .into_iter()
+            .enumerate()
+            .map(|(k, (frame, d))| Dose {
+                frame,
+                scale: legacy_scale,
+                data: legacy_to_paper(&d, l.w, l.h, rect, gw, gh),
+                filt: l.dose_filt.get(k).copied().flatten(),
+            })
+            .collect();
+        (gw, gh, data, doses)
+    };
+
+    let mut rgb = l.rgb;
+
+    // Compatibilité avec les anciennes sauvegardes couleur.
+    if rgb.is_empty() && doses.iter().any(|d| d.filt.is_some()) {
+        rgb = vec![[0.0; 3]; (gw * gh) as usize];
+
+        for d in &doses {
+            if let (Some(f), Some(Some(neg))) = (d.filt, negatives.get(d.frame)) {
+                if !neg.trans_rgb.is_empty() {
+                    let size_l = prints
+                        .iter()
+                        .find(|p| p.id == l.id)
+                        .map(paper_units)
+                        .unwrap_or(LEGACY_PAPER);
+
+                    let (_, t_rgb) = project_neg(neg, d.scale, gw, gh, size_l);
+
+                    expose_rgb(
+                        &mut rgb,
+                        &t_rgb,
+                        Some(d.data.as_slice()),
+                        &Filtration { c: f[0], m: f[1], y: f[2] },
+                        1.0,
+                        1.0,
+                    );
+                }
+            }
+        }
+    }
+
+    Latent {
+        w: gw,
+        h: gh,
+        data,
+        rgb,
+        doses,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn begin_project(
     mut commands: Commands,
@@ -3224,22 +3478,121 @@ fn begin_project(
 
     match kind {
         StartKind::New => {
+            // Récupération de l'album du projet précédent, s'il existe.
+            let (album_prints, album_order) = if let Some((sf, disk)) = pending.0.take() {
+                // Recharger les anciens négatifs pour les éventuelles
+                // reconstructions des images couleur des anciennes sauvegardes.
+                let old_negatives: Vec<Option<NegativeData>> = (0..FRAME_COUNT)
+                    .map(|i| {
+                        sf.paths
+                            .get(i)
+                            .cloned()
+                            .flatten()
+                            .and_then(|p| {
+                                load_negative(
+                                    &p,
+                                    &mut images,
+                                    sf.project.mode == Mode::Color,
+                                )
+                            })
+                    })
+                    .collect();
+
+                // Ne conserver que les épreuves rangées dans l'album.
+                let album_prints: Vec<Print> = sf
+                    .project
+                    .prints
+                    .iter()
+                    .filter(|p| p.stored)
+                    .cloned()
+                    .collect();
+
+                // Conserver l'ordre de rangement.
+                let mut album_order: Vec<u64> = sf
+                    .project
+                    .album_order
+                    .iter()
+                    .copied()
+                    .filter(|id| album_prints.iter().any(|p| p.id == *id))
+                    .collect();
+
+                // Compléter l'ordre pour les anciennes sauvegardes
+                // qui ne possédaient pas encore album_order.
+                for print in &album_prints {
+                    if !album_order.contains(&print.id) {
+                        album_order.push(print.id);
+                    }
+                }
+
+                // Restaurer uniquement les images latentes des épreuves rangées.
+                for l in disk {
+                    let id = l.id;
+                    if album_prints.iter().any(|p| p.id == id) {
+                        let latent = restore_latent(
+                            l,
+                            &album_prints,
+                            &old_negatives,
+                        );
+                        latents.0.insert(id, latent);
+                    }
+                }
+
+                (album_prints, album_order)
+            } else {
+                (Vec::new(), Vec::new())
+            };
+
+            // Charger ensuite les négatifs du nouveau projet.
             let paths: Vec<Option<String>> =
-                menu.selected.iter().filter_map(|&i| menu.images.get(i).cloned()).map(Some).collect();
+                menu.selected
+                    .iter()
+                    .filter_map(|&i| menu.images.get(i).cloned())
+                    .map(Some)
+                    .collect();
+
             negs.0 = (0..FRAME_COUNT)
                 .map(|i| {
-                    paths.get(i).cloned().flatten().and_then(|p| load_negative(&p, &mut images, menu.mode == Mode::Color))
+                    paths
+                        .get(i)
+                        .cloned()
+                        .flatten()
+                        .and_then(|p| {
+                            load_negative(
+                                &p,
+                                &mut images,
+                                menu.mode == Mode::Color,
+                            )
+                        })
                 })
                 .collect();
+
             spawn_frame_images(&mut commands, &negs.0);
+
+            // Créer le nouveau projet avec l'album conservé.
             lab.0 = Project::new("Nouveau projet", menu.mode);
-            cfg.0 = Settings { close_policy: menu.policy, drying_secs: menu.dry_secs };
-            selected.0 = if negs.0.first().map_or(false, |n| n.is_some()) { Some(0) } else { None };
+            lab.0.prints = album_prints;
+            lab.0.album_order = album_order;
+
+            cfg.0 = Settings {
+                close_policy: menu.policy,
+                drying_secs: menu.dry_secs,
+            };
+
+            selected.0 = if negs.0.first().map_or(false, |n| n.is_some()) {
+                Some(0)
+            } else {
+                None
+            };
+
             println!(
-                "Nouveau projet ({:?}) : séchage {} s, fermeture {:?}.",
-                menu.mode, menu.dry_secs, menu.policy
+                "Nouveau projet ({:?}) : {} épreuve(s) conservée(s) dans l'album, séchage {} s, fermeture {:?}.",
+                menu.mode,
+                lab.0.prints.len(),
+                menu.dry_secs,
+                menu.policy
             );
         }
+
         StartKind::Resume => {
             let Some((sf, disk)) = pending.0.take() else {
                 println!("Aucune sauvegarde à reprendre.");
@@ -3288,69 +3641,18 @@ fn begin_project(
                     }
                 }
                 let Some(pr) = lab.0.prints.iter().find(|p| p.id == s.id).cloned() else { continue };
-                let e = spawn_sheet(&mut commands, &pr, pos);
+                let e = spawn_sheet(&mut commands, &mut images, &pr, pos);
                 if easel_id == Some(s.id) {
                     easel.0 = Some((e, s.id));
                 }
             }
 
             for l in disk {
-                let (gw, gh, data, doses): (u32, u32, Vec<f32>, Vec<Dose>) = if l.paper_space {
-                    let doses = l
-                        .doses
-                        .into_iter()
-                        .enumerate()
-                        .map(|(k, (frame, d))| Dose {
-                            frame,
-                            scale: l.dose_scale.get(k).copied().unwrap_or(1.0)
-                                * if l.geom_v2 { 1.0 } else { 20.0 * UNITS_PER_CM / PROJ_H1 },
-                            data: d,
-                            filt: l.dose_filt.get(k).copied().flatten(),
-                        })
-                        .collect();
-                    (l.w, l.h, l.data, doses)
-                } else {
-                    // ancienne sauvegarde : l'image remplissait le cadre 130×170 du papier
-                    let (gw, gh) = grid_for(Vec2::new(15.0, 20.0) * UNITS_PER_CM);
-                    let rect = fit(l.w, l.h, Vec2::new(130.0, 170.0));
-                    let legacy_scale = rect.y / 200.0 * 20.0 * UNITS_PER_CM / PROJ_H1;
-                    let data = legacy_to_paper(&l.data, l.w, l.h, rect, gw, gh);
-                    let doses = l
-                        .doses
-                        .into_iter()
-                        .enumerate()
-                        .map(|(k, (frame, d))| Dose {
-                            frame,
-                            scale: legacy_scale,
-                            data: legacy_to_paper(&d, l.w, l.h, rect, gw, gh),
-                            filt: l.dose_filt.get(k).copied().flatten(),
-                        })
-                        .collect();
-                    (gw, gh, data, doses)
-                };
-                // Image latente couleur : reconstruite depuis les doses et les négatifs
-                let mut rgb: Vec<[f32; 3]> = Vec::new();
-                if doses.iter().any(|d| d.filt.is_some()) {
-                    rgb = vec![[0.0; 3]; (gw * gh) as usize];
-                    for d in &doses {
-                        if let (Some(f), Some(Some(neg))) = (d.filt, negs.0.get(d.frame)) {
-                            if !neg.trans_rgb.is_empty() {
-                                let size_l = lab.0.prints.iter().find(|q| q.id == l.id).map(paper_units).unwrap_or(LEGACY_PAPER);
-                                let (_, t_rgb) = project_neg(neg, d.scale, gw, gh, size_l);
-                                expose_rgb(
-                                    &mut rgb,
-                                    &t_rgb,
-                                    Some(d.data.as_slice()),
-                                    &Filtration { c: f[0], m: f[1], y: f[2] },
-                                    1.0,
-                                    1.0,
-                                );
-                            }
-                        }
-                    }
-                }
-                latents.0.insert(l.id, Latent { w: gw, h: gh, data, rgb, doses });
+                let id = l.id;
+                let latent = restore_latent(l, &lab.0.prints, &negs.0);
+                latents.0.insert(id, latent);
             }
+
             for (mut t, c, mut st) in &mut cartons {
                 for cs in &carton_saves {
                     if cs.shape == shape_id(c.0) {
@@ -3434,6 +3736,7 @@ fn autosave(
                 w: l.w,
                 h: l.h,
                 data: l.data.clone(),
+                rgb: l.rgb.clone(),
                 doses: l.doses.iter().map(|d| (d.frame, d.data.clone())).collect(),
                 dose_filt: l.doses.iter().map(|d| d.filt).collect(),
                 dose_scale: l.doses.iter().map(|d| d.scale).collect(),
@@ -4245,9 +4548,9 @@ fn go_home(
     println!("Retour à l'accueil : le projet est sauvegardé, tu peux le reprendre ou en commencer un autre.");
 }
 
-// ---------- Corbeille et boîte de rangement ----------
+// ---------- Corbeille et album photo ----------
 
-/// Traite les feuilles déposées dans la corbeille (suppression) ou dans la boîte (rangement).
+/// Traite les feuilles déposées dans la corbeille (suppression) ou dans l'album (rangement).
 #[allow(clippy::too_many_arguments)]
 fn archive_system(
     mut commands: Commands,
@@ -4263,6 +4566,7 @@ fn archive_system(
             let id = sh.id;
             let n_doses = latents.0.get(&id).map(|l| l.doses.len()).unwrap_or(0);
             lab.0.prints.retain(|p| p.id != id);
+            lab.0.album_order.retain(|&stored_id| stored_id != id);
             latents.0.remove(&id);
             pimgs.0.remove(&id);
             if easel.0.map(|(_, i)| i) == Some(id) {
@@ -4273,16 +4577,19 @@ fn archive_system(
             println!("Épreuve {id} jetée à la corbeille (supprimée définitivement).");
         }
     }
+
     if let Some(e) = requests.store.take() {
         if let Ok(sh) = sheets.get(e) {
             let id = sh.id;
             if let Some(p) = lab.0.prints.iter_mut().find(|p| p.id == id) {
                 p.stored = true;
+                lab.0.album_order.retain(|&stored_id| stored_id != id);
+                lab.0.album_order.push(id);
             }
-            pimgs.0.remove(&id); // l'image sera recréée quand on ressortira la feuille
+            pimgs.0.remove(&id);
             commands.entity(e).despawn();
             let n = lab.0.prints.iter().filter(|p| p.stored).count();
-            println!("Épreuve {id} rangée dans la boîte ({n} épreuve(s) dans la boîte). Clique sur la boîte pour l'ouvrir.");
+            println!("Épreuve {id} rangée dans l'album ({n} épreuve(s)).");
         }
     }
 }
@@ -4297,7 +4604,31 @@ fn spawn_gallery_label(commands: &mut Commands, images: &mut Assets<Image>, text
     ));
 }
 
-/// Boîte de rangement ouverte : vignettes des épreuves rangées.
+/// Classe les épreuves selon leur format.
+/// Petits formats : 4 épreuves par page.
+/// Grands formats : 3 épreuves par page.
+fn gallery_pages(stored: &[u64], prints: &[Print]) -> Vec<Vec<u64>> {
+    let mut small = Vec::new();
+    let mut large = Vec::new();
+
+    for id in stored {
+        if let Some(print) = prints.iter().find(|p| p.id == *id) {
+            if print.size_cm[0].max(print.size_cm[1]) <= 21.0 {
+                small.push(*id);
+            } else {
+                large.push(*id);
+            }
+        }
+    }
+
+    let mut pages = Vec::new();
+    pages.extend(small.chunks(4).map(|chunk| chunk.to_vec()));
+    pages.extend(large.chunks(3).map(|chunk| chunk.to_vec()));
+
+    pages
+}
+
+/// Album photo ouvert : présentation des épreuves rangées.
 /// Clic sur une épreuve = la ressortir (elle passe dans la main) ; clic ailleurs, clic droit ou Échap = fermer ;
 /// flèches gauche/droite = changer de page.
 #[allow(clippy::too_many_arguments)]
@@ -4338,8 +4669,25 @@ fn gallery_system(
         return;
     }
 
-    let stored: Vec<u64> = lab.0.prints.iter().filter(|p| p.stored).map(|p| p.id).collect();
-    let pages = ((stored.len() + GALLERY_PER_PAGE - 1) / GALLERY_PER_PAGE).max(1);
+    // Les derniers tirages rangés sont consultés en premier.
+    let mut stored: Vec<u64> = lab.0.album_order
+        .iter()
+        .rev()
+        .copied()
+        .filter(|id| lab.0.prints.iter().any(|p| p.id == *id && p.stored))
+        .collect();
+
+    // Récupération des tirages des anciennes sauvegardes
+    // ou absents de album_order.
+    for print in lab.0.prints.iter().rev().filter(|p| p.stored) {
+        if !stored.contains(&print.id) {
+            stored.push(print.id);
+        }
+    }
+
+    let physical_pages = gallery_pages(&stored, &lab.0.prints);
+    let pages = ((physical_pages.len() + 1) / 2).max(1);
+
     if *page >= pages {
         *page = pages - 1;
         rebuild = true;
@@ -4373,16 +4721,17 @@ fn gallery_system(
                 if let Some(pr) = lab.0.prints.iter_mut().find(|q| q.id == id) {
                     pr.stored = false;
                 }
+                lab.0.album_order.retain(|&stored_id| stored_id != id);
                 if let Some(pr) = lab.0.prints.iter().find(|q| q.id == id).cloned() {
-                    let e = spawn_sheet(&mut commands, &pr, p);
+                    let e = spawn_sheet(&mut commands, &mut images, &pr, p);
                     dragging.0 = Some(e);
                     dragging.1 = false;
                     println!(
                         "{}",
                         if en {
-                            format!("Print {id} taken out of the box: click to place it.")
+                            format!("Print {id} taken out of the album: click to place it.")
                         } else {
-                            format!("Épreuve {id} sortie de la boîte : clique pour la poser.")
+                            format!("Épreuve {id} sortie de l'album : clique pour la poser.")
                         }
                     );
                 }
@@ -4437,9 +4786,9 @@ fn gallery_system(
 
     let hint = if stored.is_empty() {
         if en {
-            "THE BOX IS EMPTY - DROP A DRY PRINT HERE  -  CLICK OR ESC TO CLOSE"
+            "THE PHOTO ALBUM IS EMPTY - DROP A DRY PRINT HERE  -  CLICK OR ESC TO CLOSE"
         } else {
-            "LA BOITE EST VIDE - DEPOSE-Y UNE EPREUVE SECHE  -  CLIC OU ECHAP POUR FERMER"
+            "L'ALBUM PHOTO EST VIDE - DEPOSE-Y UNE EPREUVE SECHE  -  CLIC OU ECHAP POUR FERMER"
         }
     } else if en {
         "CLICK A PRINT TO TAKE IT OUT  -  CLICK OUTSIDE OR ESC TO CLOSE  -  ARROWS: PAGES"
@@ -4455,49 +4804,165 @@ fn gallery_system(
         2,
         [180, 175, 160, 255],
     );
-    let start = *page * GALLERY_PER_PAGE;
-    for (idx, id) in stored.iter().skip(start).take(GALLERY_PER_PAGE).enumerate() {
-        let col = (idx % 4) as f32;
-        let row = (idx / 4) as f32;
-        let x = (col - 1.5) * 230.0;
-        let y = 110.0 - row * 295.0;
+
+    let spread_start = *page * 2;
+
+    // Dimensions et positions des deux pages.
+    let page_width = 530.0;
+    let page_height = 570.0;
+    let left_center = -270.0;
+    let right_center = 270.0;
+
+    // Fond sombre derrière l'album.
+    commands.spawn((
+        Sprite::from_color(Color::srgba(0.04, 0.04, 0.06, 0.97), ZONE_SIZE),
+        Transform::from_xyz(0.0, 0.0, 20.0),
+        GalleryItem,
+    ));
+
+    // Deux pages ivoire.
+    for center_x in [left_center, right_center] {
         commands.spawn((
-            Sprite::from_color(Color::srgb(0.93, 0.93, 0.90), Vec2::new(190.0, 255.0)),
-            Transform::from_xyz(x, y, 21.0),
-            Hotspot { kind: HotspotKind::GalleryCard(*id), half: Vec2::new(95.0, 127.5) },
+            Sprite::from_color(
+                Color::srgb(0.91, 0.87, 0.77),
+                Vec2::new(page_width, page_height),
+            ),
+            Transform::from_xyz(center_x, 0.0, 20.1),
             GalleryItem,
         ));
-        if let (Some(pr), Some(lat)) = (lab.0.prints.iter().find(|q| q.id == *id), latents.0.get(id)) {
-            let rgba = if lat.rgb.is_empty() {
-                gray_to_rgba(&render_gray(pr, lat, now, 0.0))
-            } else {
-                render_rgba_color(pr, lat, now, 0.0)
-            };
-            let handle = images.add(rgba_image(lat.w, lat.h, rgba));
-            commands.spawn((
-                Sprite {
-                    image: handle,
-                    custom_size: Some(fit(lat.w, lat.h, Vec2::new(170.0, 215.0))),
-                    ..default()
-                },
-                Transform::from_xyz(x, y + 15.0, 21.1),
-                GalleryItem,
-            ));
-        }
-                let print_label = if en {
-            format!("PRINT {id}")
-        } else {
-            format!("EPREUVE {id}")
+    }
+
+    // Reliure centrale.
+    commands.spawn((
+        Sprite::from_color(Color::srgb(0.30, 0.20, 0.13), Vec2::new(22.0, page_height)),
+        Transform::from_xyz(0.0, 0.0, 20.2),
+        GalleryItem,
+    ));
+
+    // Pages physiques correspondant à cette double page.
+    for side in 0..2 {
+        let physical_index = spread_start + side;
+        let Some(ids) = physical_pages.get(physical_index) else {
+            continue;
         };
 
-        spawn_gallery_label(
-            &mut commands,
-            &mut images,
-            &print_label,
-            Vec3::new(x, y - 112.0, 21.2),
-            2,
-            [40, 40, 40, 255],
-        );
+        let center_x = if side == 0 { left_center } else { right_center };
+        let large_format = ids.iter().any(|id| {
+            lab.0.prints.iter()
+                .find(|p| p.id == *id)
+                .is_some_and(|p| p.size_cm[0].max(p.size_cm[1]) > 21.0)
+        });
+
+        for (idx, id) in ids.iter().enumerate() {
+            let (local_x, local_y) = if large_format {
+                match idx {
+                    0 => (-125.0, 125.0),
+                    1 => (125.0, 125.0),
+                    _ => (0.0, -135.0),
+                }
+            } else {
+                let col = (idx % 2) as f32;
+                let row = (idx / 2) as f32;
+                ((col - 0.5) * 245.0, 125.0 - row * 255.0)
+            };
+
+            let x = center_x + local_x;
+            let y = local_y;
+
+            if let (Some(pr), Some(lat)) = (
+                lab.0.prints.iter().find(|q| q.id == *id),
+                latents.0.get(id),
+            ) {
+                let damage = pr.fixing_damage;
+
+                let rgba = if lat.rgb.is_empty() {
+                    gray_to_rgba_with_damage(&render_gray(pr, lat, now, 0.0), damage)
+                } else {
+                    render_rgba_color(pr, lat, now, 0.0, damage)
+                };
+
+                let handle = images.add(rgba_image(lat.w, lat.h, rgba));
+                let photo_size = fit(lat.w, lat.h, Vec2::new(205.0, 205.0));
+
+                // Photographie.
+                commands.spawn((
+                    Sprite {
+                        image: handle,
+                        custom_size: Some(photo_size),
+                        ..default()
+                    },
+                    Transform::from_xyz(x, y, 20.3),
+                    GalleryItem,
+                ));
+
+
+                // Quatre attaches triangulaires noires aux coins de la photographie.
+                let corner_len = 28.0_f32;
+
+                for sx in [-1.0_f32, 1.0] {
+                    for sy in [-1.0_f32, 1.0] {
+                        let mut pixels = Vec::with_capacity(32 * 32 * 4);
+
+                        for py in 0..32 {
+                            for px in 0..32 {
+                                let edge_x = if sx < 0.0 { px } else { 31 - px };
+                                let edge_y = if sy < 0.0 { 31 - py } else { py };
+
+                                if edge_x + edge_y <= 31 {
+                                    pixels.extend_from_slice(&[15, 13, 10, 255]);
+                                } else {
+                                    pixels.extend_from_slice(&[0, 0, 0, 0]);
+                                }
+                            }
+                        }
+
+                        let corner_image = images.add(rgba_image(32, 32, pixels));
+
+                        commands.spawn((
+                            Sprite {
+                                image: corner_image,
+                                custom_size: Some(Vec2::splat(corner_len)),
+                                ..default()
+                            },
+                            Transform::from_xyz(
+                                x + sx * (photo_size.x / 2.0 - corner_len / 2.0),
+                                y + sy * (photo_size.y / 2.0 - corner_len / 2.0),
+                                20.35,
+                            ),
+                            GalleryItem,
+                        ));
+                    }
+                }
+
+                commands.spawn((
+                    Sprite::from_color(
+                        Color::srgba(0.0, 0.0, 0.0, 0.0),
+                        photo_size + Vec2::splat(18.0),
+                    ),
+                    Transform::from_xyz(x, y, 20.25),
+                    Hotspot {
+                        kind: HotspotKind::GalleryCard(*id),
+                        half: (photo_size + Vec2::splat(18.0)) / 2.0,
+                    },
+                    GalleryItem,
+                ));
+            }
+
+            let print_label = if en {
+                format!("PRINT {id}")
+            } else {
+                format!("EPREUVE {id}")
+            };
+
+            spawn_gallery_label(
+                &mut commands,
+                &mut images,
+                &print_label,
+                Vec3::new(x, y - 120.0, 20.4),
+                2,
+                [40, 40, 40, 255],
+            );
+        }
     }
 }
 
