@@ -7,16 +7,30 @@ Tout suit l'horloge réelle : un bain de 2 minutes dure vraiment 2 minutes.
 
 ## Fonctionnalités
 
-- **Noir et blanc ou couleur** (négatif à masque orangé, filtration cyan/magenta/jaune, papier à trois couches).
-- **Exposition en temps réel** : temps, grandissement (la taille de l'image change réellement sur le papier), cartons
-  (opacité, texture, mouvement), volet (bandes d'essai, balayage), analyseur de négatif (pose et filtration conseillées).
+- **Noir et blanc ou couleur** : négatif à masque orangé, filtration cyan/magenta/jaune et papier à trois couches.
+- **Exposition en temps réel** : réglage du temps et du grandissement, cartons de masquage (opacité, texture, mouvement), volet (bandes d'essai, balayage) et analyseur de négatif (pose et filtration conseillées).
 - **Cartons personnalisés** : importe tes propres images dans le dossier `cartons/`.
-- **Développement visible en temps réel** : révélateur, bain d'arrêt, fixateur, agitation des bacs, chronomètres LED.
-- **Lumière de laboratoire** : blanche, rouge ou éteinte (le papier se voile en lumière blanche).
-- **Papiers** : formats standards (9×13 à 24×30 cm, portrait ou paysage) et surfaces (brillant, perlé, mat, gaufré, granuleux).
-- **Séchage et export** en PNG pleine résolution, corbeille et boîte de rangement pour les épreuves.
+- **Développement photographique** : révélateur, bain d'arrêt, fixateur, agitation des bacs et chronomètres LED.
+- **Fixage progressif** : la sensibilité résiduelle du papier à la lumière diminue avec le temps passé dans le fixateur. Une épreuve suspendue trop tôt peut subir une détérioration progressive pendant le séchage.
+- **Lumière de laboratoire** : blanche, rouge ou éteinte, avec voile photographique en lumière blanche.
+- **Papiers photographiques** : formats standards (9×13 à 24×30 cm, portrait ou paysage) et surfaces (brillant, perlé, mat, gaufré, granuleux), avec reflet sur le papier brillant.
+- **Séchage et album photo** : suspension des épreuves sur un fil avec des pinces, rangement dans un album avec classement automatique selon le format.
+- **Export** : épreuves en PNG pleine résolution.
 - **Sauvegarde automatique** et reprise du projet (fermeture stricte ou tolérante).
-- **Mode d'emploi intégré** : bouton « MODE D'EMPLOI » du menu d'accueil.
+- **Interface bilingue français-anglais** et mode d'emploi intégré au simulateur.
+
+## Téléchargement
+
+La dernière version stable de **Labo Photo** est disponible sur GitHub :
+
+**[Télécharger Labo Photo v0.2.0](https://github.com/Sonuern/labo-photo/releases/latest)**
+
+Deux versions sont proposées :
+
+- **Linux x86_64** : exécutable `labo-app`.
+- **Windows x86_64** : exécutable `labo-app.exe`.
+
+Chaque archive contient l'exécutable, la licence et les ressources graphiques nécessaires au fonctionnement du simulateur (images et cartons).
 
 ## Prérequis
 
